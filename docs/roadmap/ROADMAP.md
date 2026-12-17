@@ -1,15 +1,15 @@
 # Каноническая дорожная карта Arvectum Company
 
 Статус: `Active`
-Версия: `0.62.0`
+Версия: `0.63.0`
 Создано: `2026-08-19`
-Обновлено: `2026-11-17`
+Обновлено: `2026-12-17`
 Владелец: `ООО «Арвектум»`
 Репозиторий: `arvectum2/arvectum-company`
 
 Текущее M5-действие: `AC-505 — Supervised real-operation proof — external evidence wait`
 Текущее M6-действие: `M6 economic evidence collection during ordinary work — non-blocking`
-Текущий execution focus: `Workspace First — internal owner adoption; Tender Agent × Data Platform remains the procurement contour`
+Текущий execution focus: `AWM — contractual continuity and script-first automation`
 
 Стратегия: `docs/business/COMPANY-STRATEGY-v2.0.0.md`
 Стратегическая дорожная карта: `docs/roadmap/STRATEGIC-ROADMAP.md`
@@ -202,3 +202,22 @@ Source-watch implementation note (21 November): Company PR #39 merged; the read-
 
 
 2026-11-21 reconciliation: the WSF-07A OS roadmap collector was already scheduled every three hours, and a new Company source watcher unintentionally duplicated five exact source paths across eight shared repositories. The Company watcher is being narrowed to unique canonical file monitoring; the OS collector remains the sole scanner/history owner for its eight fixed roadmap locators. Source/authority separation and current 2026-11-20 Mission Control snapshot remain unchanged. Refer to `docs/operations/OWNER-PROJECT-SOURCE-WATCH-2026-11-21.md` and Spec Kit SW-R010/011.
+
+## 13. 2026-12-17 execution-focus reconciliation
+
+Current Owner direction prioritizes AWM contractual continuity and script-first automation over discretionary product expansion. This supersedes the discretionary attention mapping in sections 10 and 12, not Strategy 2.0 or existing authority and obligations.
+
+| Priority | Contour | Next outcome |
+|---|---|---|
+| P0 | AWM | Resolve backup/security incidents; prove independent escalation and recovery; admit each of four contracts separately |
+| P1 | Tender Agent | Maintain procurement pipeline supporting revenue, within existing authority |
+| P1 | Mission Control | Read-only contract and operational visibility; preserve producer pins and admission gates |
+| Continuity | ARC | Maintain reliable authorized device access; no speculative expansion |
+| Consumer-driven | Data Platform / OS | Existing obligations and admitted consumer needs only; preserve existing governance and product gates |
+| Deferred discretionary work | Other products | Maintenance and existing commitments; new development only on explicit priority or evidence trigger |
+
+AWM source: `arvectum2/arvectum-web-maintenance`, local HEAD `3ac5500`, `docs/ROADMAP.md`, `docs/SCRIPT-FIRST-ROADMAP.md`, `docs/TASK-CHECKPOINTS.md` (2026-12-17). Source reports customer admission 0/4, 34 unresolved specification items, 57 preliminary obligation checks, and open backup/security incidents. Offline acceptance is not customer admission. Product roadmap remains authoritative for individual tasks and gates.
+
+Company next actions: protect contractual continuity; collect actual acceptance/payment evidence and direct costs; measure script-only execution, SLA, recovery and owner interventions; expand only against demonstrated capacity. LLM is optional assistance, not a dependency of routine execution. AC-505 and M6 remain open pending qualifying evidence; no new authority, spending, deployment or customer admission is granted here.
+
+Workspace First remains an internal interface direction, subordinate to current contractual priorities. The local December 8 Data Platform decision and portfolio edits are preserved in the original worktree and are not published by this roadmap-only change.
