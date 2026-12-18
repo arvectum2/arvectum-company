@@ -16,3 +16,12 @@ Draft / not approved. AC-406/407 baseline. No new authority, release, or product
 - MC-R010 — Автоматизированная актуализация после значимых изменений и в AC-407 cadence.
 
 Acceptance: explicit source inventory, exact coverage checks, immutable evidence references, no silent loss; no representation of external acceptance without its own evidence.
+
+## Owner-directed roadmap unification — 2026-12-18
+
+- MC-R011 — Единый версионируемый машиночитаемый формат всех проектов; канонический источник, стабильные ID, иерархия, зависимости, критерии и история без потерь.
+- MC-R012 — Детерминированные статусы verified/in_progress/ready/blocked; отдельные unknown, stale и исторические dispositions; доказательства, причины блокировки и условия разблокировки.
+- MC-R013 — Переиспользовать существующие Collector и source watcher без дублирования; автоматическая сверка, CI и read-only AMC projection без обязательного ИИ и без расширения полномочий.
+- MC-R014 — Полный охват портфеля, сверяемые счётчики без двойного учёта, детализация до источника и независимая сквозная приёмка.
+
+Counting: one declared non-overlapping task granularity per project; exclude cancelled/superseded from active denominator, retain history. Unknown/stale are explicit and prevent claiming a complete four-way partition. No inference of live execution from a commit.
