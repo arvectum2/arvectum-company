@@ -69,6 +69,30 @@
       "description": "Автоматизированная актуализация после значимых изменений и в AC-407 cadence.",
       "source": "Owner direction 2026-11-20; AC-406/407; proposed interpretation",
       "state": "open"
+    },
+    {
+      "id": "MC-R011",
+      "description": "Единый версионируемый машиночитаемый формат всех проектов; канонический источник, стабильные ID, иерархия, зависимости, критерии и история без потерь.",
+      "source": "Owner direction 2026-12-18; roadmap unification",
+      "state": "open"
+    },
+    {
+      "id": "MC-R012",
+      "description": "Детерминированные статусы verified/in_progress/ready/blocked; отдельные unknown, stale и исторические dispositions; доказательства, причины блокировки и условия разблокировки.",
+      "source": "Owner direction 2026-12-18; roadmap unification",
+      "state": "open"
+    },
+    {
+      "id": "MC-R013",
+      "description": "Переиспользовать существующие Collector и source watcher без дублирования; автоматическая сверка, CI и read-only AMC projection без обязательного ИИ и без расширения полномочий.",
+      "source": "Owner direction 2026-12-18; roadmap unification",
+      "state": "open"
+    },
+    {
+      "id": "MC-R014",
+      "description": "Полный охват портфеля, сверяемые счётчики без двойного учёта, детализация до источника и независимая сквозная приёмка.",
+      "source": "Owner direction 2026-12-18; roadmap unification",
+      "state": "open"
     }
   ],
   "tasks": [
@@ -201,6 +225,187 @@
         "MC-T008"
       ],
       "description": "Проверить целостность на реальной ежедневной работе собственника, включая negative controls.",
+      "state": "open",
+      "evidence": []
+    },
+    {
+      "id": "MC-T010",
+      "milestone": "inventory",
+      "requirements": [
+        "MC-R001",
+        "MC-R011",
+        "MC-R014"
+      ],
+      "depends_on": [
+        "MC-T001"
+      ],
+      "description": "Инвентаризация канонических дорожных карт всех проектов; реестр источников, версий, владельцев и неизвестных.",
+      "state": "open",
+      "evidence": []
+    },
+    {
+      "id": "MC-T011",
+      "milestone": "controls",
+      "requirements": [
+        "MC-R011"
+      ],
+      "depends_on": [
+        "MC-T010"
+      ],
+      "description": "Единый машиночитаемый стандарт дорожной карты Arvectum; schema version, canonical source и критерии приёмки.",
+      "state": "open",
+      "evidence": []
+    },
+    {
+      "id": "MC-T012",
+      "milestone": "controls",
+      "requirements": [
+        "MC-R012"
+      ],
+      "depends_on": [
+        "MC-T011"
+      ],
+      "description": "Унификация статусов и переходов; закрытие только по доказательствам, unknown/stale отдельно.",
+      "state": "open",
+      "evidence": []
+    },
+    {
+      "id": "MC-T013",
+      "milestone": "controls",
+      "requirements": [
+        "MC-R003",
+        "MC-R004",
+        "MC-R011"
+      ],
+      "depends_on": [
+        "MC-T011"
+      ],
+      "description": "Унификация ID, иерархии и зависимостей; сохранение legacy ID и исключение двойного счёта.",
+      "state": "open",
+      "evidence": []
+    },
+    {
+      "id": "MC-T014",
+      "milestone": "controls",
+      "requirements": [
+        "MC-R011",
+        "MC-R012",
+        "MC-R013"
+      ],
+      "depends_on": [
+        "MC-T012",
+        "MC-T013"
+      ],
+      "description": "Детерминированный валидатор; отрицательные тесты схемы, циклов, потерь, ложного закрытия.",
+      "state": "open",
+      "evidence": []
+    },
+    {
+      "id": "MC-T015",
+      "milestone": "controls",
+      "requirements": [
+        "MC-R004",
+        "MC-R011",
+        "MC-R014"
+      ],
+      "depends_on": [
+        "MC-T014"
+      ],
+      "description": "Миграция по проектам без потери истории и требований; сверка до/после, обратимость, отдельные review.",
+      "state": "open",
+      "evidence": []
+    },
+    {
+      "id": "MC-T016",
+      "milestone": "projection",
+      "requirements": [
+        "MC-R008",
+        "MC-R013"
+      ],
+      "depends_on": [
+        "MC-T014"
+      ],
+      "description": "Интеграция с существующим WSF-07A Collector и Company source watcher в пределах действующих контрактов; без второго сканера.",
+      "state": "open",
+      "evidence": []
+    },
+    {
+      "id": "MC-T017",
+      "milestone": "queues",
+      "requirements": [
+        "MC-R012",
+        "MC-R014"
+      ],
+      "depends_on": [
+        "MC-T012",
+        "MC-T013",
+        "MC-T014"
+      ],
+      "description": "Автоматическое определение ready/blocked по зависимостям, полномочиям, доступам и свежести; причины и условия разблокировки.",
+      "state": "open",
+      "evidence": []
+    },
+    {
+      "id": "MC-T018",
+      "milestone": "cadence",
+      "requirements": [
+        "MC-R010",
+        "MC-R012",
+        "MC-R013"
+      ],
+      "depends_on": [
+        "MC-T016",
+        "MC-T017"
+      ],
+      "description": "Автоматическая актуализация и выявление расхождений; идемпотентность, provenance, stale/unknown, без автоматического утверждения.",
+      "state": "open",
+      "evidence": []
+    },
+    {
+      "id": "MC-T019",
+      "milestone": "projection",
+      "requirements": [
+        "MC-R007",
+        "MC-R012",
+        "MC-R014"
+      ],
+      "depends_on": [
+        "MC-T015",
+        "MC-T017",
+        "MC-T018"
+      ],
+      "description": "Сводный светофор AMC: всего, verified, in_progress, ready, blocked; детализация до задач, причин и источников; unknown отдельно.",
+      "state": "open",
+      "evidence": []
+    },
+    {
+      "id": "MC-T020",
+      "milestone": "controls",
+      "requirements": [
+        "MC-R011",
+        "MC-R013"
+      ],
+      "depends_on": [
+        "MC-T014",
+        "MC-T015"
+      ],
+      "description": "CI каждого проекта проверяет стандарт, сохранность ID и согласованность статусов; не блокировать независимые работы без основания.",
+      "state": "open",
+      "evidence": []
+    },
+    {
+      "id": "MC-T021",
+      "milestone": "cadence",
+      "requirements": [
+        "MC-R005",
+        "MC-R008",
+        "MC-R014"
+      ],
+      "depends_on": [
+        "MC-T019",
+        "MC-T020"
+      ],
+      "description": "Независимая сквозная приёмка всех активных проектов; точная сверка счётчиков, полноты, свежести, блокеров и негативных сценариев.",
       "state": "open",
       "evidence": []
     }
