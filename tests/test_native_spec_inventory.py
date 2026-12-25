@@ -1,5 +1,5 @@
 import unittest
-from tools.native_spec_inventory import task_inventory, parse_museum, parse_compliance, parse_signed_clauses, continuity, task_marker_observations
+from tools.native_spec_inventory import task_inventory, parse_museum, parse_compliance, parse_signed_clauses, continuity, task_marker_observations, task_requirement_link_observations
 
 
 class InventoryTests(unittest.TestCase):
@@ -33,6 +33,37 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(observed["tasks"], {})
         self.assertEqual(observed["marker_occurrences"], 2)
         self.assertEqual(len(observed["unparsed_markers"]), 2)
+
+    def test_literal_links_only_exact_same_line_same_spec(self):
+        board = "- [x] T001 FR-001, MC-R002, FR-001\n- [ ] T002 FR-001-2\n- [ ] T003 not specified\n  FR-001\n- [ ] T004 AT-1 other AT-99\n"
+        result = task_requirement_link_observations(board, ["FR-001", "MC-R002", "AT-1"])
+        links = result["task_links"]
+        self.assertEqual(links["T001"]["matched_requirement_ids"], ["FR-001", "MC-R002"])
+        self.assertEqual(links["T001"]["task_marker_state"], "checked_unverified")
+        self.assertEqual(links["T002"]["unresolved_requirement_ids"], ["FR-001-2"])
+        self.assertEqual(links["T003"]["link_state"], "unknown_unspecified_literal_reference")
+        self.assertEqual(links["T004"]["link_state"], "partial_literal_reference")
+        self.assertEqual(links["T004"]["unresolved_requirement_ids"], ["AT-99"])
+        self.assertFalse(result["actual_acceptance_verified"])
+
+    def test_literal_links_duplicate_unknown_no_shortcut(self):
+        result = task_requirement_link_observations("- [ ] T001 FR-1\n- [x] T001 FR-2\n- [ ] T002 FR-2\n- [ ] no ID FR-1", ["FR-1", "FR-2"], ["FR-2"])
+        self.assertEqual(result["task_links"]["T001"]["link_state"], "unknown_duplicate_task_identity")
+        self.assertEqual(result["task_links"]["T001"]["matched_requirement_ids"], [])
+        self.assertEqual(result["task_links"]["T002"]["link_state"], "unknown_unmatched_literal_reference")
+        self.assertEqual(result["requirements_without_literal_task_reference"], ["FR-1","FR-2"])
+        self.assertEqual(len(result["unparsed_markers"]), 1)
+
+    def test_literal_links_boundaries_no_range_or_own_id(self):
+        result = task_requirement_link_observations("- [ ] FR-1 XFR-1 FR-1x FR-1_extra FR-1-3\n- [ ] T1 FR-1–FR-3", ["FR-1","FR-2","FR-3"])
+        self.assertEqual(result["task_links"]["FR-1"]["matched_requirement_ids"], [])
+        self.assertEqual(result["task_links"]["T1"]["matched_requirement_ids"], ["FR-1","FR-3"])
+        self.assertEqual(result["requirements_without_literal_task_reference"], ["FR-2"])
+
+    def test_invalid_requirement_inventory_rejected(self):
+        for definitions, ambiguous in [(["FR-1","FR-1"], []), (["unsupported"], []), (["FR-1"], ["FR-2"])]:
+            with self.assertRaises(ValueError):
+                task_requirement_link_observations("- [ ] T001 FR-1", definitions, ambiguous)
 
     def test_nested_lost(self):
         old = {"project":"p","packages":{"a":{"tasks":{"T001":"open","T001a":"open"},"requirements":None}}}
