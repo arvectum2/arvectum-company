@@ -1,5 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
+import {runInNewContext} from "node:vm";
 import {renderOfflineReport,runCli} from "../tools/company_mc_offline_report.mjs";
 
 const REMOTE="public_remote_main_observed",ISOLATED="isolated_local_commit_not_canonical";
@@ -41,6 +42,7 @@ test("actual-shaped unknowns stay unknown; source data is not embedded",()=>{
  assert.doesNotMatch(html,/<Lab>/);
  assert.match(html,/неизвестно<\/b><span>ID маркеров/);
  assert.match(html,/data-priority="yes"/);
+ assert.match(html,/data-local-open="unknown" data-primary-observation="not_supplied"/);
  assert.doesNotMatch(html,/https?:\/\//);
  assert.doesNotMatch(html,/MAX2TG|1С Lab|AWM|Arvectum Work/);
  assert.throws(()=>renderOfflineReport({...value,owner_priority_project:"Missing"}));
@@ -116,6 +118,8 @@ test("optional current refresh binds exact prior rows and keeps source scopes se
  assert.equal((html.match(/data-current-primary="known"/g)||[]).length,1);
  assert.equal((html.match(/data-current-primary="unknown"/g)||[]).length,1);
  assert.equal((html.match(/data-current-supplement="known"/g)||[]).length,1);
+ assert.match(html,/data-project="known-id"[^>]+data-local-open="has_open" data-primary-observation="observed"/);
+ assert.match(html,/data-project="fake-id"[^>]+data-local-open="unknown" data-primary-observation="unknown"/);
  assert.match(html,/Источники не подтверждены или общие/);
  assert.match(html,/Основное remote main: неизвестно/);
  assert.match(html,/1 из 2 проектов/);
@@ -134,4 +138,60 @@ test("optional current refresh binds exact prior rows and keeps source scopes se
  ]){
   const bad=structuredClone(v);mutate(bad);assert.throws(()=>renderOfflineReport(bad));
  }
+});
+
+test("report filters distinguish known local zero from unknown and keep remote scopes separate",()=>{
+ const v=fixture(),partial="examined_native_boards_partial";
+ for(const [project_id,label,n] of [["positive","Open local",4],["zero","Zero local",0]]){
+  const counts={native_boards_observed:1,open:n,checked_unverified:0,
+   unknown_duplicate_id:0,unparsed_marker_rows:0,strict_parser_pass:1,
+   strict_parser_hold:0,roadmap_sources_observed:0};
+  v.projection.cards.push({project_id,label,coverage:partial,source_commit:"c".repeat(40),
+   counts,actual_acceptance_verified:false,remote_current_verified:false});
+  v.supplement.projection.cards.push({project_id,label,supplements:[]});
+ }
+ v.projection.summary={projects:3,native_boards:2,marker_id_counts:{checked_unverified:0,open:4,
+  unknown_duplicate_id:0},strict_pass:2,strict_hold:0,unparsed_marker_rows:0,
+  roadmap_sources_observed:0,coverage_counts:{[partial]:2,
+  no_native_board_observed_in_examined_path:0,[UNKNOWN]:1}};
+ v.supplement.local_summary=structuredClone(v.projection.summary);
+ const html=renderOfflineReport(v);
+ assert.match(html,/data-project="positive"[^>]+data-local-open="has_open" data-primary-observation="not_supplied"/);
+ assert.match(html,/data-project="zero"[^>]+data-local-open="zero" data-primary-observation="not_supplied"/);
+ assert.match(html,/0 по прочитанным доскам/);
+ assert.match(html,/Они не определяют готовность задач к исполнению/);
+ function simulate(markup){
+  const control=(value="all")=>({value,events:{},addEventListener(name,fn){this.events[name]=fn;}});
+  const elements={search:control(""),coverage:control(),supplement:control(),
+   "local-open":control(),"primary-observation":control(),result:{textContent:""}};
+  const cards=[...markup.matchAll(/<article class="card"([^>]*)>/g)].map(m=>({
+   hidden:false,dataset:Object.fromEntries([...m[1].matchAll(/data-([a-z-]+)="([^"]*)"/g)]
+    .map(([,name,value])=>[name.replace(/-([a-z])/g,(_,c)=>c.toUpperCase()),value]))
+  }));
+  runInNewContext(markup.match(/<script>([\s\S]*?)<\/script>/)[1],
+   {document:{querySelectorAll:()=>cards,getElementById:key=>elements[key]}});
+  return {set:(id,value,event="change")=>{elements[id].value=value;elements[id].events[event]();},
+   visible:()=>cards.filter(c=>!c.hidden).map(c=>c.dataset.project).sort(),
+   result:()=>elements.result.textContent};
+ }
+ const ui=simulate(html);
+ assert.deepEqual(ui.visible(),["fake-id","positive","zero"]);
+ ui.set("local-open","zero");assert.deepEqual(ui.visible(),["zero"]);
+ assert.equal(ui.result(),"Показано 1 из 3");
+ ui.set("local-open","unknown");assert.deepEqual(ui.visible(),["fake-id"]);
+ ui.set("local-open","has_open");assert.deepEqual(ui.visible(),["positive"]);
+ ui.set("primary-observation","unknown");assert.deepEqual(ui.visible(),[]);
+ ui.set("primary-observation","not_supplied");assert.deepEqual(ui.visible(),["positive"]);
+ ui.set("coverage","unknown");assert.deepEqual(ui.visible(),[]);
+ ui.set("coverage","all");ui.set("search","zero","input");assert.deepEqual(ui.visible(),[]);
+ ui.set("local-open","all");assert.deepEqual(ui.visible(),["zero"]);
+ ui.set("search","","input");assert.deepEqual(ui.visible(),["fake-id","positive","zero"]);
+ // Same UI filter logic for all supported current primary observations. Only
+ // the existing refresh binding test above assigns the real observed states.
+ const mixed=html.replace(/data-primary-observation="not_supplied"/,"data-primary-observation=\"unknown\"")
+  .replace(/data-primary-observation="not_supplied"/,"data-primary-observation=\"observed\"");
+ const ui2=simulate(mixed);
+ ui2.set("primary-observation","unknown");assert.equal(ui2.visible().length,1);
+ ui2.set("primary-observation","observed");assert.equal(ui2.visible().length,1);
+ ui2.set("primary-observation","not_supplied");assert.equal(ui2.visible().length,1);
 });
