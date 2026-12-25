@@ -35,7 +35,6 @@ export function validate(cur,prior,spec,board){
  const rows=[...board.matchAll(/^- \[([ xX])\] (MC-T\d+)\b/gm)];if(rows.length!==t.size||new Set(rows.map(m=>m[2])).size!==rows.length||rows.some(m=>!t.has(m[2])||(m[1].toLowerCase()==="x")!==(t.get(m[2]).state==="verified")))bad("task board mismatch");
  return e;
 }
-if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){const [current,baseline,spec,board]=process.argv.slice(2);if(!current||!baseline||!spec||!board){console.error('Usage: node tools/roadmap_traceability.mjs CURRENT BASELINE SPEC TASKS');process.exit(2);}const read=p=>fs.readFileSync(p,'utf8');const errors=validate(JSON.parse(read(current)),JSON.parse(read(baseline)),read(spec),read(board));if(errors.length){console.error(errors.join('\n'));process.exit(1);}console.log('Structural PASS only; source completeness and actual acceptance not established.');}
 
 // Review-only source-inventory adapter. It intentionally does not turn refs,
 // repository observations, or unknowns into verified business/task states.
@@ -126,7 +125,7 @@ export function validateSourceInventoryCandidate(input, prior=null){
    }
   }
  }
- if(stableJSON(input.counts)!==stableJSON(counts))bad("inventory count mismatch");
+ if(!shape(input.counts,Object.keys(counts))||Object.keys(counts).some(k=>input.counts[k]!==counts[k]))bad("inventory count mismatch");
  if(prior!==null){
   if(validateSourceInventoryCandidate(prior).length)bad("invalid prior inventory");
   else {
@@ -162,3 +161,24 @@ export function normalizeSourceInventoryCandidate(input,prior=null){
    source_refs:[...p.historical_refs.map(r=>({source_id:refKey(p.label,"historical",r.baseline_ref),source:clone(r)})),
     ...p.new_roadmap_candidates.map(r=>({source_id:refKey(p.label,"candidate",r),source:clone(r)}))].sort(byKey("source_id"))})).sort(byKey("project_id"))};
 }
+
+// Explicit offline CLI adapter; result goes only to stdout, never to storage.
+function runSourceIndexCLI(args){
+ if(args.length<1||args.length>2||args.some(p=>!textValue(p)||p.startsWith("--"))){
+  console.error("Usage: node tools/roadmap_traceability.mjs --source-index CURRENT [PRIOR]");return 2;
+ }
+ const readJSON=p=>{
+  if(!fs.statSync(p).isFile())throw new TypeError("not a regular file");
+  return JSON.parse(fs.readFileSync(p,"utf8"));
+ };
+ let input,prior=null;
+ try{input=readJSON(args[0]);if(args.length===2){prior=readJSON(args[1]);if(prior===null)throw new TypeError("null prior");}}
+ catch{console.error("Source inventory input must be readable regular JSON files; an explicit prior cannot be null.");return 1;}
+ try{
+  const errors=validateSourceInventoryCandidate(input,prior);
+  if(errors.length){console.error("Source inventory validation failed: "+errors.join("; "));return 1;}
+  console.log(JSON.stringify(normalizeSourceInventoryCandidate(input,prior)));
+  return 0;
+ }catch{console.error("Source inventory validation failed.");return 1;}
+}
+if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){const args=process.argv.slice(2);if(args[0]==="--source-index"){process.exitCode=runSourceIndexCLI(args.slice(1));}else{const [current,baseline,spec,board]=args;if(!current||!baseline||!spec||!board){console.error('Usage: node tools/roadmap_traceability.mjs CURRENT BASELINE SPEC TASKS');process.exit(2);}const read=p=>fs.readFileSync(p,'utf8');const errors=validate(JSON.parse(read(current)),JSON.parse(read(baseline)),read(spec),read(board));if(errors.length){console.error(errors.join('\n'));process.exit(1);}console.log('Structural PASS only; source completeness and actual acceptance not established.');}}
