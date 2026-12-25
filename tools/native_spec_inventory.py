@@ -267,7 +267,12 @@ def parse_compliance(spec):
     return ids
 
 
-def read_git(repo, commit, path):
+def read_git(repo, commit, path, *, raw=False, env=None):
+    """Read the supplied commit/path; raw mode preserves exact Git blob bytes."""
+    if raw:
+        return subprocess.check_output(
+            ["git", "-C", str(repo), "show", f"{commit}:{path}"],
+            env=env, stderr=subprocess.DEVNULL)
     return subprocess.check_output(
         ["git", "-C", str(repo), "show", f"{commit}:{path}"],
         encoding="utf-8", errors="strict")
