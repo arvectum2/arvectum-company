@@ -81,6 +81,31 @@ The JSON object consists of:
   the previously reviewed source and exact local result. No local paths,
   raw board text, remote-main freshness or completion claims are emitted.
 
+- optional `source_watch_summary`: sanitized aggregate from the **existing**
+  Company Source Watch display report only. Schema
+  `company.mc.existing-source-watch-summary/1`, source_schema
+  `arvectum.company.project-source-watch-report/1`, scanned_at (explicit UTC
+  timestamp) and assessed_at (explicit UTC timestamp or null), report_sha256,
+  source_sha256, source_blob, source_as_of (the approved 2026-11-20 baseline)
+  and coverage: projects=22, source_refs=35, os_exact_paths_delegated=5,
+  review_signals with all five explicit contract signal names
+  (changed_source_review_required, observed_source_unchanged,
+  unscoped_repo_activity_review, incomplete_source_evidence,
+  existing_os_collector_review_required). Values are integer counts or null;
+  known counts may not exceed 22, and all-known counts must sum to 22.
+  The explicit automatic_approval, automatic_source_repin,
+  canonical_status_modified, organizational_authority_provided,
+  execution_authorized, business_stage_updated and actual_acceptance_verified
+  flags must be false. This summary is distinct from the task-board scope;
+  no project detail, local path, raw report or operational status is accepted.
+  Age is computed only between supplied timestamps, preserving up to six
+  fractional-second digits in ordering and the exact 30-hour threshold;
+  the displayed hours are rounded. A 30-hour age threshold
+  is not health, delivery, freshness of individual repositories or acceptance.
+  The approved baseline hash/blob are checked against the Company contract,
+  but the offline renderer does not authenticate the supplied report hash or
+  authorize the live F11 reader. No report access, new schedule or collector.
+
 Project identity membership and summary binding are checked when rendering.
 Each supplemental scope aggregate displays the number of projects with known
 values for every metric, against the number of observed projects in that scope.
