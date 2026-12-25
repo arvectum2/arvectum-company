@@ -43,6 +43,22 @@ The JSON object consists of:
   show first with the P0 marker; explicit owner preference only, not a
   measured progress indicator. If omitted or null, no priority is assigned.
 
+- optional `current_refresh`: the bound `company.mc.current-refresh/1` object
+  from the separate accepted observation of prior exact task-board paths on
+  public remote main. If present, also provide `base_inventory_sha256` from
+  the original sealed brief candidate's task-inventory binding; it must match
+  `current_refresh.base_inventory_sha256`. It carries the observation date
+  and UTC time, the two refresh report hashes, primary rows with prior/current
+  commit, known partial board counts, and explicit null unrefreshed rows for
+  every other project; separately, supplemental remote rows with observed
+  revision and known board/open counts (other counts remain null). The
+  isolated noncanonical source is not refreshed. Prior pins, per-project
+  and aggregate counts, labels, identifiers and observation times must
+  agree with the reports and earlier projections. No new paths are scanned
+  or coverage inferred; no current number is assigned to an unrefreshed row.
+  Each card shows the historical counts and separate refresh observation;
+  absence of this optional object leaves the original offline view intact.
+
 Project identity membership and summary binding are checked when rendering.
 Use the existing source-inventory/brief/supplement projectors rather than
 inventing an additional scanner or filling missing counts. Null is
