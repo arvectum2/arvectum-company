@@ -1,15 +1,15 @@
 # Каноническая дорожная карта Arvectum Company
 
 Статус: `Active`
-Версия: `0.62.0`
+Версия: `0.63.0`
 Создано: `2026-08-19`
-Обновлено: `2026-11-17`
+Обновлено: `2026-12-17`
 Владелец: `ООО «Арвектум»`
 Репозиторий: `arvectum2/arvectum-company`
 
 Текущее M5-действие: `AC-505 — Supervised real-operation proof — external evidence wait`
 Текущее M6-действие: `M6 economic evidence collection during ordinary work — non-blocking`
-Текущий execution focus: `Workspace First — internal owner adoption; Tender Agent × Data Platform remains the procurement contour`
+Текущий execution focus: `AWM — contractual continuity and script-first automation`
 
 Стратегия: `docs/business/COMPANY-STRATEGY-v2.0.0.md`
 Стратегическая дорожная карта: `docs/roadmap/STRATEGIC-ROADMAP.md`
@@ -184,3 +184,44 @@ Workspace becomes the default executive information/work interface. Existing AC-
 | 6 | Real owner use, feedback, fix/retest, value review | WSF-08/09 |
 
 Engineering plan: `arvectum2/arvectum-os:docs/roadmap/WORKSPACE-FIRST-DELIVERY.md` (subject to OS governance). First action is read-only recovery diagnostics; deployment, new data sources, contract expansion and material decisions remain separately gated. No technical PASS substitutes for actual convenient use as reported by Owner. Review after first usable increment; proposed five-workday pilot thereafter.
+
+
+## Candidate engineering linkage — Spec Kit (2026-11-20)
+
+[Specification](../../specs/001-mission-control-roadmap-traceability/spec.md) · [Plan](../../specs/001-mission-control-roadmap-traceability/plan.md) · [Integration tasks](../../specs/001-mission-control-roadmap-traceability/tasks.md) · [Adoption register](../operations/SPEC-ADOPTION-REGISTER-2026-11-20.json). Draft Company review only. Existing roadmap status/version, authority and operational priorities unchanged; no runtime Mission Control admission.
+
+## Candidate source-freshness checkpoint — 2026-11-21
+
+The Owner requested automation of current project-status intake after seeing the 22-project traffic light in Mission Control. The current 2026-11-20 WSF-05 snapshot remains immutable and source-pinned; technical repository commits cannot be converted into business `DONE` or automatic approval.
+
+[Source-watch spec](../../specs/002-owner-project-source-watch/spec.md) · [Plan](../../specs/002-owner-project-source-watch/plan.md) · [Tasks](../../specs/002-owner-project-source-watch/tasks.md) · [Operating boundary](../operations/OWNER-PROJECT-SOURCE-WATCH-2026-11-21.md).
+
+First increment: a Company-owned bounded, anonymous read-only daily source-diff report for 22 projects/35 references. Current actual evidence shows 8 unchanged watched sources, 4 projects with only unrelated repo activity and 10 with incomplete/local/private/branch evidence. This is a **review candidate**, not a status update. New proposed Company stage/evidence review, source publication, OS WSF-05 exact admitted repin and actual Owner utility acceptance remain separately gated. No change to Company roadmap version, existing Owner-approved portfolio priority, AC-405/407 authority, AC-401…404 stores or currently admitted Workspace data is implied.
+
+Source-watch implementation note (21 November): Company PR #39 merged; the read-only monitor is installed with a private scheduled Mac mini job. First live scan is source-only, not the Company's updated statuses. The public GitHub rate-limit failure was detected correctly. MC-T008 / SW-T005 remain open until a real succeeding calendar run and reviewed new source; MC-T009 and actual WSF-05 source admission remain open. The current mission-control snapshot and all existing authorities are unchanged.
+
+
+2026-11-21 reconciliation: the WSF-07A OS roadmap collector was already scheduled every three hours, and a new Company source watcher unintentionally duplicated five exact source paths across eight shared repositories. The Company watcher is being narrowed to unique canonical file monitoring; the OS collector remains the sole scanner/history owner for its eight fixed roadmap locators. Source/authority separation and current 2026-11-20 Mission Control snapshot remain unchanged. Refer to `docs/operations/OWNER-PROJECT-SOURCE-WATCH-2026-11-21.md` and Spec Kit SW-R010/011.
+
+## 13. 2026-12-17 execution-focus reconciliation
+
+Current Owner direction prioritizes AWM contractual continuity and script-first automation over discretionary product expansion. This supersedes the discretionary attention mapping in sections 10 and 12, not Strategy 2.0 or existing authority and obligations.
+
+| Priority | Contour | Next outcome |
+|---|---|---|
+| P0 | AWM | Resolve backup/security incidents; prove independent escalation and recovery; admit each of four contracts separately |
+| P1 | Tender Agent | Maintain procurement pipeline supporting revenue, within existing authority |
+| P1 | Mission Control | Read-only contract and operational visibility; preserve producer pins and admission gates |
+| Continuity | ARC | Maintain reliable authorized device access; no speculative expansion |
+| Consumer-driven | Data Platform / OS | Existing obligations and admitted consumer needs only; preserve existing governance and product gates |
+| Deferred discretionary work | Other products | Maintenance and existing commitments; new development only on explicit priority or evidence trigger |
+
+AWM source: `arvectum2/arvectum-web-maintenance`, local HEAD `3ac5500`, `docs/ROADMAP.md`, `docs/SCRIPT-FIRST-ROADMAP.md`, `docs/TASK-CHECKPOINTS.md` (2026-12-17). Source reports customer admission 0/4, 34 unresolved specification items, 57 preliminary obligation checks, and open backup/security incidents. Offline acceptance is not customer admission. Product roadmap remains authoritative for individual tasks and gates.
+
+Company next actions: protect contractual continuity; collect actual acceptance/payment evidence and direct costs; measure script-only execution, SLA, recovery and owner interventions; expand only against demonstrated capacity. LLM is optional assistance, not a dependency of routine execution. AC-505 and M6 remain open pending qualifying evidence; no new authority, spending, deployment or customer admission is granted here.
+
+Workspace First remains an internal interface direction, subordinate to current contractual priorities. The local December 8 Data Platform decision and portfolio edits are preserved in the original worktree and are not published by this roadmap-only change.
+
+## 14. 2026-12-18 — Mission Control roadmap unification
+
+Owner-approved planning scope: MC-T010–MC-T021 (all OPEN) in [existing Mission Control Spec Kit](../../specs/001-mission-control-roadmap-traceability/tasks.md), with [requirements](../../specs/001-mission-control-roadmap-traceability/spec.md), [plan](../../specs/001-mission-control-roadmap-traceability/plan.md) and [traceability ledger](../../specs/001-mission-control-roadmap-traceability/traceability.json). Unify all project roadmaps, deterministic status and dependency validation, existing Collector integration, portfolio traffic light and independent acceptance. Preserve AWM P0, project ownership, history and existing admission gates. Planning approval is not implementation or deployment approval.
