@@ -36,3 +36,129 @@ export function validate(cur,prior,spec,board){
  return e;
 }
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){const [current,baseline,spec,board]=process.argv.slice(2);if(!current||!baseline||!spec||!board){console.error('Usage: node tools/roadmap_traceability.mjs CURRENT BASELINE SPEC TASKS');process.exit(2);}const read=p=>fs.readFileSync(p,'utf8');const errors=validate(JSON.parse(read(current)),JSON.parse(read(baseline)),read(spec),read(board));if(errors.length){console.error(errors.join('\n'));process.exit(1);}console.log('Structural PASS only; source completeness and actual acceptance not established.');}
+
+// Review-only source-inventory adapter. It intentionally does not turn refs,
+// repository observations, or unknowns into verified business/task states.
+// IDs are stable inventory anchors, not canonical Company/OS assignment IDs.
+const inventorySchema="arvectum.company.mc-roadmap-source-inventory-candidate/1";
+const textValue=v=>typeof v==="string"&&v.trim().length>0;
+const oid=v=>typeof v==="string"&&/^[a-f0-9]{40}$/.test(v);
+const digest=v=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v);
+const validRepo=v=>typeof v==="string"&&/^[A-Za-z0-9_.-]{1,96}$/.test(v)&&![".",".."].includes(v);
+const validPath=v=>textValue(v)&&!v.includes("\\")&&!v.startsWith("/")&&v.split("/").every(x=>x!==""&&x!=="."&&x!=="..");
+const scopeValues=new Set(["canonical_commit","isolated_local_commit","local_uncommitted_hash_qualified","local_commit","qa_branch","design_branch"]);
+const projectKey=label=>"review-project:"+JSON.stringify(label);
+const refKey=(label,kind,ref)=>"review-source:"+JSON.stringify([label,kind,ref.repo,ref.path,...(kind==="historical"?[ref.scope,ref.ref]:[])]);
+const stableJSON=v=>v&&typeof v==="object"
+ ?(Array.isArray(v)?"["+v.map(stableJSON).join(",")+"]":"{"+Object.keys(v).sort().map(k=>JSON.stringify(k)+":"+stableJSON(v[k])).join(",")+"}")
+ :JSON.stringify(v);
+const shape=(obj,required,optional=[])=>obj!==null&&typeof obj==="object"&&!Array.isArray(obj)&&
+ required.every(k=>Object.hasOwn(obj,k))&&Object.keys(obj).every(k=>required.includes(k)||optional.includes(k));
+const dateOnly=v=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
+export function validateSourceInventoryCandidate(input, prior=null){
+ const errors=[],bad=x=>errors.push(x);
+ if(!input||input.schema!==inventorySchema||input.status!=="review_only_partial"){bad("inventory schema/status");return errors;}
+ if(!shape(input,["schema","status","as_of","baseline","company_main_commit","complete_company_coverage","counts","execution_authorized","actual_acceptance_verified","legacy_source_manifest","notes","projects","repository_observations","unobserved"]))bad("inventory fields");
+ if(input.complete_company_coverage!==false||input.execution_authorized!==false||input.actual_acceptance_verified!==false)bad("inventory is review only");
+ if(!oid(input.company_main_commit)||!dateOnly(input.as_of)||!shape(input.baseline,["path","sha256","as_of"])||
+    !digest(input.baseline?.sha256)||!validPath(input.baseline?.path)||!dateOnly(input.baseline?.as_of))bad("inventory provenance");
+ if(!shape(input.legacy_source_manifest,["path","projects","sha256"])||!validPath(input.legacy_source_manifest?.path)||
+    !digest(input.legacy_source_manifest?.sha256)||!Number.isSafeInteger(input.legacy_source_manifest?.projects)||input.legacy_source_manifest.projects<0)bad("legacy source manifest");
+ if(!Array.isArray(input.notes)||!input.notes.length||!input.notes.every(textValue))bad("inventory provenance notes");
+ if(!Array.isArray(input.unobserved)||!input.unobserved.length||!input.unobserved.every(textValue))bad("missing explicit unknown coverage");
+ if(!Array.isArray(input.projects)||!input.projects.length||!Array.isArray(input.repository_observations)){bad("inventory arrays");return errors;}
+ const repos=new Map(),projects=new Map(),sources=new Map();
+ for(const r of input.repository_observations){
+  if(!r||!validRepo(r.repository)||repos.has(r.repository)){bad("repository identity");continue;}
+  if(!shape(r,["repository","local_main","cached_origin_main","remote_current_verified"])||r.remote_current_verified!==false||![r.local_main,r.cached_origin_main].every(x=>x===null||oid(x)))bad("repository observation");
+  repos.set(r.repository,r);
+ }
+ function observed(x){
+  if(!x||typeof x!=="object") {bad("source observation missing");return false;}
+  if(x.state==="unknown"){
+   if(!textValue(x.reason)||!shape(x,["state","reason"]))bad("unknown observation has no valid reason or has claimed evidence");
+   return false;
+  }
+  if(x.state!=="local_blob_observed"){bad("invalid source observation state");return false;}
+  if(!shape(x,["state","commit","blob_oid","sha256","bytes","last_path_commit_at"])||!oid(x.commit)||!oid(x.blob_oid)||!digest(x.sha256)||!Number.isSafeInteger(x.bytes)||x.bytes<0||
+     !(x.last_path_commit_at===null||(typeof x.last_path_commit_at==="string"&&!Number.isNaN(Date.parse(x.last_path_commit_at)))))bad("invalid observed source evidence");
+  return true;
+ }
+ const counts={baseline_projects:0,projects_total:input.projects.length,historical_refs:0,
+  baseline_objects_observed:0,historical_main_paths_observed:0,historical_main_paths_unknown:0,
+  new_roadmap_candidates:0,candidate_main_paths_observed:0};
+ for(const p of input.projects){
+  if(!p||!textValue(p.label)||p.label!==p.label.trim()||projects.has(p.label)){bad("project identity/duplicate");continue;}
+  if(!shape(p,["label","source_basis","source_as_of","owner","business_stage","acceptance_verified","historical_refs","new_roadmap_candidates"])||!textValue(p.source_basis)||!dateOnly(p.source_as_of)||p.business_stage!=="unknown_not_reassessed"||p.acceptance_verified!==false||p.owner!==null)bad("project status/provenance");
+  if(!Array.isArray(p.historical_refs)||!Array.isArray(p.new_roadmap_candidates)){bad("project source arrays");continue;}
+  projects.set(p.label,p);
+  if(p.source_basis==="existing_2026-11-20_baseline")counts.baseline_projects++;
+  const oldPaths=new Set();
+  for(const r of p.historical_refs){
+   counts.historical_refs++;
+   const b=r?.baseline_ref;
+   if(!b||!shape(r,["baseline_ref","baseline_object_observation","current_path_observation","current_path_authority"])||!repos.has(b.repo)||!validPath(b.path)||!scopeValues.has(b.scope)||!textValue(b.ref)||!shape(b,["repo","path","scope","ref"],["sha256"])||!(b.sha256===undefined||b.sha256===null||digest(b.sha256))){bad("historical source identity");continue;}
+   const id=refKey(p.label,"historical",b);
+   if(sources.has(id))bad("source identity/duplicate");
+   sources.set(id,b);
+   oldPaths.add(JSON.stringify([b.repo,b.path]));
+   if(r.current_path_authority!=="local_path_evidence_only_not_admitted")bad("historical source authority");
+   if(observed(r.baseline_object_observation)){
+    counts.baseline_objects_observed++;
+    if(!oid(b.ref)||r.baseline_object_observation.commit!==b.ref)bad("historical revision not exact");
+    if(b.sha256!=null&&r.baseline_object_observation.sha256!==b.sha256)bad("historical pinned fingerprint mismatch");
+   }
+   if(observed(r.current_path_observation)){
+    counts.historical_main_paths_observed++;
+    if(r.current_path_observation.commit!==repos.get(b.repo).local_main)bad("source not bound to local main");
+   }else counts.historical_main_paths_unknown++;
+  }
+  for(const r of p.new_roadmap_candidates){
+   counts.new_roadmap_candidates++;
+   if(!r||!shape(r,["repo","path","reason","current_path_observation","current_path_authority"])||!repos.has(r.repo)||!validPath(r.path)||!textValue(r.reason)){bad("candidate source identity");continue;}
+   const id=refKey(p.label,"candidate",r);
+   if(sources.has(id)||oldPaths.has(JSON.stringify([r.repo,r.path])))bad("source identity/duplicate");
+   sources.set(id,r);
+   if(r.current_path_authority!=="candidate_not_canonical_admission")bad("candidate source authority");
+   if(observed(r.current_path_observation)){
+    counts.candidate_main_paths_observed++;
+    if(r.current_path_observation.commit!==repos.get(r.repo).local_main)bad("source not bound to local main");
+   }
+  }
+ }
+ if(stableJSON(input.counts)!==stableJSON(counts))bad("inventory count mismatch");
+ if(prior!==null){
+  if(validateSourceInventoryCandidate(prior).length)bad("invalid prior inventory");
+  else {
+   if(stableJSON(input.baseline)!==stableJSON(prior.baseline))bad("prior baseline changed");
+   if(stableJSON(input.legacy_source_manifest)!==stableJSON(prior.legacy_source_manifest))bad("prior legacy manifest changed");
+   if(input.as_of!==prior.as_of||stableJSON(input.notes)!==stableJSON(prior.notes))bad("prior inventory provenance changed");
+   if(stableJSON(input.unobserved)!==stableJSON(prior.unobserved))bad("prior unknown coverage changed");
+   for(const p of prior.projects){
+   const curProject=projects.get(p.label);
+   if(!curProject)bad("prior project lost");
+   else if(curProject.source_basis!==p.source_basis||curProject.source_as_of!==p.source_as_of)bad("prior project provenance changed");
+   for(const r of p.historical_refs){
+    const old=r.baseline_ref,cur=sources.get(refKey(p.label,"historical",old));
+    if(!cur||stableJSON(cur)!==stableJSON(old))bad("prior historical reference lost or changed");
+   }
+   for(const r of p.new_roadmap_candidates)if(!sources.has(refKey(p.label,"candidate",r)))bad("prior candidate reference lost");
+   }
+  }
+ }
+ return errors;
+}
+export function normalizeSourceInventoryCandidate(input,prior=null){
+ const errors=validateSourceInventoryCandidate(input,prior);
+ if(errors.length)throw new TypeError(errors.join("; "));
+ const clone=x=>JSON.parse(JSON.stringify(x)),byKey=k=>(a,b)=>a[k]===b[k]?0:a[k]<b[k]?-1:1;
+ return {schema:"arvectum.company.mc-roadmap-source-index-candidate/1",status:"review_only_partial",
+  complete_company_coverage:false,execution_authorized:false,actual_acceptance_verified:false,
+  as_of:input.as_of,company_main_commit:input.company_main_commit,baseline:clone(input.baseline),
+  legacy_source_manifest:clone(input.legacy_source_manifest),notes:clone(input.notes),counts:{...input.counts},
+  unobserved:clone(input.unobserved),repository_observations:clone(input.repository_observations).sort(byKey("repository")),
+  projects:input.projects.map(p=>({project_id:projectKey(p.label),label:p.label,source_basis:p.source_basis,source_as_of:p.source_as_of,
+   owner:p.owner,business_stage:p.business_stage,acceptance_verified:false,
+   source_refs:[...p.historical_refs.map(r=>({source_id:refKey(p.label,"historical",r.baseline_ref),source:clone(r)})),
+    ...p.new_roadmap_candidates.map(r=>({source_id:refKey(p.label,"candidate",r),source:clone(r)}))].sort(byKey("source_id"))})).sort(byKey("project_id"))};
+}
