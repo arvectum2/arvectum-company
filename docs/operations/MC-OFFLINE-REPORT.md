@@ -16,7 +16,12 @@ writes only HTML to stdout after validation; the caller chooses the output
 destination (the redirection is not performed by the tool). Exit 2 means wrong
 arguments; exit 1 means unreadable, malformed or incompatible input, with no
 partial HTML; exit 0 means rendered. Open the generated HTML in a browser; it
-includes in-page search and filters and uses no external assets.
+includes in-page search and filters and uses no external assets. The filters
+separately select local open-marker count (positive, explicit zero, unknown)
+and primary remote refresh observation (observed, unknown, not supplied).
+An explicit zero is scoped to read boards; none of the filters constitutes
+a ready/blocked work queue or replaces evidence/acceptance checks. Filtering
+changes only card visibility, never data or aggregate counts.
 
 ## Input
 
