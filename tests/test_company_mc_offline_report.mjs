@@ -304,3 +304,62 @@ test("supplement metric coverage counts known values including zero and rejects 
   const bad=structuredClone(v);edit(bad);assert.throws(()=>renderOfflineReport(bad));
  }
 });
+
+test("supplied existing source-watch summary is separate and null signals remain unknown",()=>{
+ const v=fixture(),base=renderOfflineReport(v),watch={
+  schema:"company.mc.existing-source-watch-summary/1",source_schema:"arvectum.company.project-source-watch-report/1",
+  source_as_of:"2026-11-20",source_sha256:"1911e34f4056d7201bae5524c366be698079da581219ff30aa244b87f1e1b126",
+  source_blob:"c4addaacf3381f789f2798d0b74cd2413a45d60e",report_sha256:"c".repeat(64),
+  scanned_at:"2026-01-01T01:00:00.123456+00:00",assessed_at:"2026-01-01T03:00:00Z",
+  coverage:{projects:22,source_refs:35,os_exact_paths_delegated:5,review_signals:{
+   changed_source_review_required:0,observed_source_unchanged:10,unscoped_repo_activity_review:6,
+   incomplete_source_evidence:4,existing_os_collector_review_required:2}},
+  automatic_approval:false,automatic_source_repin:false,canonical_status_modified:false,
+  organizational_authority_provided:false,execution_authorized:false,business_stage_updated:false,actual_acceptance_verified:false
+ };
+ assert.doesNotMatch(base,/data-source-watch=/);
+ v.source_watch_summary=watch;const before=structuredClone(v),html=renderOfflineReport(v);
+ assert.deepEqual(v,before);
+ assert.match(html,/data-watch-freshness="within_threshold"/);
+ assert.match(html,/22 проекта, 35 ссылок на источники/);
+ assert.match(html,/Это не охват 1 проектных карточек/);
+ assert.match(html,/<b>0<\/b><span>Изменения отслеживаемых файлов/);
+ assert.equal((html.match(/<article class="card"/g)||[]).length,1);
+ assert.match(html,/Все 22 проекта распределены/);
+ const partial=structuredClone(v);partial.source_watch_summary.coverage.review_signals.changed_source_review_required=null;
+ partial.source_watch_summary.assessed_at=null;
+ const h=renderOfflineReport(partial);
+ assert.match(h,/data-watch-freshness="unknown"/);
+ assert.match(h,/<b>неизвестно<\/b><span>Изменения отслеживаемых файлов/);
+ assert.match(h,/Числа известны для 4 из 5 категорий/);
+ const stale=structuredClone(v);stale.source_watch_summary.assessed_at="2026-01-03T00:00:00Z";
+ assert.match(renderOfflineReport(stale),/data-watch-freshness="stale"/);
+ // Preserve exact microseconds when comparing seconds or the 30h threshold.
+ const earlier=structuredClone(v);earlier.source_watch_summary.assessed_at="2026-01-01T01:00:00.123455Z";
+ assert.throws(()=>renderOfflineReport(earlier));
+ const boundary=structuredClone(v);boundary.source_watch_summary.assessed_at="2026-01-02T07:00:00.123456Z";
+ assert.match(renderOfflineReport(boundary),/data-watch-freshness="within_threshold"/);
+ boundary.source_watch_summary.assessed_at="2026-01-02T07:00:00.123457Z";
+ assert.match(renderOfflineReport(boundary),/data-watch-freshness="stale"/);
+ boundary.source_watch_summary.assessed_at="2026-01-01T01:00:00.123456Z";
+ assert.match(renderOfflineReport(boundary),/data-watch-freshness="within_threshold"/);
+ for(const mutate of [
+  w=>w.coverage.projects=23,
+  w=>w.coverage.source_refs=36,
+  w=>w.coverage.os_exact_paths_delegated=4,
+  w=>w.coverage.review_signals.changed_source_review_required=1,
+  w=>w.coverage.review_signals.changed_source_review_required=true,
+  w=>delete w.coverage.review_signals.changed_source_review_required,
+  w=>w.coverage.review_signals.invented_signal=0,
+  w=>w.scanned_at="2026-02-30T01:00:00Z",
+  w=>w.scanned_at="2026-01-01T01:00:00+03:00",
+  w=>w.assessed_at="2025-12-31T23:59:00Z",
+  w=>w.source_sha256="d".repeat(64),
+  w=>w.source_blob="d".repeat(40),
+  w=>w.automatic_approval=true,
+  w=>w.report_sha256="invalid",
+  w=>w.projects=[{project:"raw data not allowed"}]
+ ]){
+  const bad=structuredClone(v);mutate(bad.source_watch_summary);assert.throws(()=>renderOfflineReport(bad));
+ }
+});
