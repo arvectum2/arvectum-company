@@ -138,6 +138,86 @@ def task_requirement_link_observations(text, requirement_ids, duplicate_requirem
             "unparsed_markers": markers["unparsed_markers"],
             "actual_acceptance_verified": False}
 
+
+# Only explicitly labelled, same-board dependency declarations are observed.
+# A missing or unrecognized declaration is not a declaration of zero dependencies.
+_DEP_LABEL = re.compile(r"(?<![\w-])(?:Dependencies|Зависимости):")
+_DEP_ID = r"[A-Za-z][A-Za-z0-9_-]*\d[A-Za-z0-9_-]*"
+_DEP_LIST = re.compile(rf"{_DEP_ID}(?:[ \t]*,[ \t]*{_DEP_ID})*")
+
+
+def task_dependency_observations(text):
+    """Observe literal dependencies only; do not infer readiness or acceptance.
+
+    Supported grammar is a trailing labelled, comma-separated ID list or
+    explicit 'none'/'нет', with an optional final period. Ambiguous/malformed
+    declarations and duplicate identities never yield trusted edges.
+    """
+    if not isinstance(text, str):
+        raise ValueError("task board must be text")
+    markers = task_marker_observations(text)
+    tasks = markers["tasks"]
+    declarations = {}
+    for line_no, _, identity, suffix in _task_marker_rows(text):
+        if identity is None:
+            continue
+        labels = list(_DEP_LABEL.finditer(suffix))
+        mentions = []
+        if not labels:
+            declaration = "unspecified"
+        elif len(labels) != 1:
+            declaration = "malformed"
+        else:
+            value = suffix[labels[0].end():].strip()
+            if value.endswith("."):
+                value = value[:-1].rstrip()
+            if value in {"none", "нет"}:
+                declaration = "none"
+            elif _DEP_LIST.fullmatch(value):
+                mentions = [v.strip() for v in value.split(",")]
+                declaration = ("list" if len(set(mentions)) == len(mentions)
+                               else "duplicate_reference")
+            else:
+                declaration = "malformed"
+        declarations.setdefault(identity, []).append(
+            dict(line=line_no, declaration=declaration, literal_mentions=mentions))
+
+    links = {}
+    edges = []
+    for identity, marker in tasks.items():
+        rows = declarations[identity]
+        matched, unresolved = [], {}
+        if marker == "unknown_duplicate_id":
+            state = "unknown_duplicate_task_identity"
+        else:
+            row = rows[0]
+            declaration = row["declaration"]
+            if declaration == "none":
+                state = "explicit_none"
+            elif declaration != "list":
+                state = "unknown_" + declaration
+            else:
+                for target in sorted(row["literal_mentions"]):
+                    if target == identity:
+                        unresolved[target] = "self_reference"
+                    elif target not in tasks:
+                        unresolved[target] = "unknown_target"
+                    elif tasks[target] == "unknown_duplicate_id":
+                        unresolved[target] = "duplicate_target_identity"
+                    else:
+                        matched.append(target)
+                        edges.append([identity, target])
+                state = ("partial_literal_dependencies" if matched
+                         else "unknown_unresolved_dependencies") if unresolved else "literal_dependencies_matched"
+        links[identity] = dict(task_marker_state=marker, dependency_state=state,
+                               declarations=rows, matched_dependency_ids=matched,
+                               unresolved_dependency_ids=unresolved)
+    return dict(task_links=links,
+                link_counts=dict(Counter(v["dependency_state"] for v in links.values())),
+                observed_literal_edges=sorted(edges),
+                unparsed_markers=markers["unparsed_markers"],
+                actual_acceptance_verified=False)
+
 def parse_museum(registry, spec, acceptance):
     rows = list(csv.DictReader(io.StringIO(registry), delimiter="^"))
     ids = unique([r["ID"] for r in rows], "museum registry")
