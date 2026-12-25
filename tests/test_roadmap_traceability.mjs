@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
 import {validate,validateSourceInventoryCandidate,normalizeSourceInventoryCandidate} from '../tools/roadmap_traceability.mjs';
 const dir='specs/001-mission-control-roadmap-traceability';const ledger=JSON.parse(fs.readFileSync(dir+'/traceability.json','utf8'));const spec=fs.readFileSync(dir+'/spec.md','utf8');const board=fs.readFileSync(dir+'/tasks.md','utf8');const clone=x=>JSON.parse(JSON.stringify(x));
 const cases=[["valid",x=>{},false],
@@ -111,3 +114,34 @@ const droppedManifest=clone(inventory);delete droppedManifest.legacy_source_mani
 const changedNotes=clone(inventory);changedNotes.notes=["arbitrary"];assert.ok(validateSourceInventoryCandidate(changedNotes,inventory).includes("prior inventory provenance changed"));
 const changedDate=clone(inventory);changedDate.as_of="2026-12-26";assert.ok(validateSourceInventoryCandidate(changedDate,inventory).includes("prior inventory provenance changed"));
 console.log("Source inventory: synthetic 23-project normalization, 29 negatives, 11 continuity controls PASS; no authority or task closure.");
+
+// The CLI consumes only explicitly supplied files, emits stdout and preserves inputs.
+const cliDir=fs.mkdtempSync(path.join(os.tmpdir(),"mc-source-index-test-"));
+try{
+ const file=(name,value)=>{const p=path.join(cliDir,name);fs.writeFileSync(p,JSON.stringify(value),{mode:0o600});return p;};
+ const good=file("current.json",inventory),prior=file("prior.json",inventory),badPrior=file("bad-prior.json",changedUnknown);
+ const invalid=clone(inventory);invalid.repository_observations[0].execution_authorized=true;
+ const invalidPath=file("invalid.json",invalid),nullPrior=file("null.json",null),malformed=path.join(cliDir,"malformed.json");
+ fs.writeFileSync(malformed,"{PRIVATE-PARSE-MARKER",{mode:0o600});
+ const deeplyNested="[".repeat(12000)+'"PRIVATE-SCHEMA-MARKER"'+"]".repeat(12000);
+ const deepCount=path.join(cliDir,"deep-count.json"),deepNotes=path.join(cliDir,"deep-notes.json");
+ fs.writeFileSync(deepCount,JSON.stringify({...inventory,counts:{...inventory.counts,projects_total:"DEEP_MARKER"}}).replace('"DEEP_MARKER"',deeplyNested),{mode:0o600});
+ fs.writeFileSync(deepNotes,JSON.stringify({...inventory,notes:["DEEP_MARKER"]}).replace('"DEEP_MARKER"',deeplyNested),{mode:0o600});
+ const before=fs.readFileSync(good),priorBefore=fs.readFileSync(prior),names=fs.readdirSync(cliDir).sort();
+ const run=(...args)=>spawnSync(process.execPath,["tools/roadmap_traceability.mjs",...args],{encoding:"utf8"});
+ for(const args of [[good],[good,prior]]){
+  const r=run("--source-index",...args);assert.equal(r.status,0,r.stderr);assert.equal(r.stderr,"");assert.deepEqual(JSON.parse(r.stdout),normalized);
+ }
+ const negatives=[
+  [2,[]],[2,[good,prior,"extra"]],[1,[malformed]],[1,[invalidPath]],
+  [1,[good,nullPrior]],[1,[good,badPrior]],[1,[path.join(cliDir,"absent.json")]],
+  [1,[cliDir]],[1,[good,malformed]],[1,[deepCount]],[1,[deepNotes,prior]]
+ ];
+ for(const [status,args] of negatives){
+  const r=run("--source-index",...args);assert.equal(r.status,status,r.stderr);assert.equal(r.stdout,"");assert.ok(r.stderr.length);assert.ok(!r.stderr.includes("PRIVATE-PARSE-MARKER"));assert.ok(!r.stderr.includes("PRIVATE-SCHEMA-MARKER"));assert.ok(!r.stderr.includes(cliDir));assert.doesNotMatch(r.stderr,/RangeError|TypeError|at file:|roadmap_traceability\.mjs:\d/);
+ }
+ const legacy=run(dir+"/traceability.json",dir+"/traceability.json",dir+"/spec.md",dir+"/tasks.md");
+ assert.equal(legacy.status,0,legacy.stderr);assert.match(legacy.stdout,/Structural PASS only/);
+ assert.deepEqual(fs.readFileSync(good),before);assert.deepEqual(fs.readFileSync(prior),priorBefore);assert.deepEqual(fs.readdirSync(cliDir).sort(),names);
+ console.log("CLI: 2 positive, 11 negative, 1 legacy compatibility, inputs unmodified PASS");
+}finally{fs.rmSync(cliDir,{recursive:true,force:true});}
