@@ -47,6 +47,43 @@ def task_inventory(text):
             for mark, i in rows}
 
 
+def task_marker_observations(text):
+    """Partial diagnostic index of literal checklist marks, not task acceptance.
+
+    Unparsed rows and repeated IDs remain visible, never counted as checked/open.
+    The strict task_inventory contract remains unchanged.
+    """
+    row = re.compile(r"^\s*[-*]\s+\[([ xX!~])\]")
+    by_id = {}
+    unparsed = []
+    for line_no, line in enumerate(text.splitlines(), 1):
+        mark = row.match(line)
+        if not mark:
+            continue
+        marker = mark.group(1)
+        # Preserve nonstandard marks as unknown; extract only the existing ID grammar.
+        candidate = line[:mark.start(1)] + " " + line[mark.end(1):]
+        task = TASK.match(candidate)
+        obs = {"line": line_no, "marker": marker}
+        if not task:
+            unparsed.append(obs)
+        else:
+            by_id.setdefault(task.group(2), []).append(obs)
+    tasks, duplicates = {}, {}
+    for identity, occurrences in sorted(by_id.items()):
+        if len(occurrences) > 1:
+            duplicates[identity] = occurrences
+            tasks[identity] = "unknown_duplicate_id"
+        else:
+            marker = occurrences[0]["marker"]
+            tasks[identity] = ("checked_unverified" if marker.lower() == "x"
+                               else "open" if marker == " " else "unknown_marker")
+    return {"tasks": tasks, "task_counts": dict(Counter(tasks.values())),
+            "duplicate_ids": duplicates, "unparsed_markers": unparsed,
+            "marker_occurrences": len(unparsed) + sum(map(len, by_id.values())),
+            "actual_acceptance_verified": False}
+
+
 def parse_museum(registry, spec, acceptance):
     rows = list(csv.DictReader(io.StringIO(registry), delimiter="^"))
     ids = unique([r["ID"] for r in rows], "museum registry")

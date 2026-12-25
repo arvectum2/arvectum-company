@@ -1,5 +1,5 @@
 import unittest
-from tools.native_spec_inventory import task_inventory, parse_museum, parse_compliance, parse_signed_clauses, continuity
+from tools.native_spec_inventory import task_inventory, parse_museum, parse_compliance, parse_signed_clauses, continuity, task_marker_observations
 
 
 class InventoryTests(unittest.TestCase):
@@ -12,6 +12,28 @@ class InventoryTests(unittest.TestCase):
     def test_unparsed(self):
         with self.assertRaises(ValueError):
             task_inventory("- [ ] no ID")
+    def test_partial_marker_diagnostic_preserves_duplicates_and_unknowns(self):
+        source = "- [x] T001 Done\n- [ ] T002 Open\n- [!] T003 special\n- [x] T004 One\n- [ ] T004 Again\n- [ ] no ID\n"
+        result = task_marker_observations(source)
+        self.assertEqual(result["tasks"], {"T001":"checked_unverified","T002":"open","T003":"unknown_marker","T004":"unknown_duplicate_id"})
+        self.assertEqual(result["marker_occurrences"], 6)
+        self.assertEqual(result["duplicate_ids"]["T004"], [{"line":4,"marker":"x"},{"line":5,"marker":" "}])
+        self.assertEqual(result["unparsed_markers"], [{"line":6,"marker":" "}])
+        self.assertFalse(result["actual_acceptance_verified"])
+        with self.assertRaises(ValueError):
+            task_inventory(source)
+
+    def test_partial_marker_counts_agree_with_strict_valid_board(self):
+        source = "- [ ] T001 Open\n  * [X] T001a Child\n"
+        self.assertEqual(task_marker_observations(source)["tasks"], task_inventory(source))
+
+    def test_partial_marker_no_cross_line_id(self):
+        source = "- [ ]\nT001 unrelated line\n- [~] unknown\n"
+        observed = task_marker_observations(source)
+        self.assertEqual(observed["tasks"], {})
+        self.assertEqual(observed["marker_occurrences"], 2)
+        self.assertEqual(len(observed["unparsed_markers"]), 2)
+
     def test_nested_lost(self):
         old = {"project":"p","packages":{"a":{"tasks":{"T001":"open","T001a":"open"},"requirements":None}}}
         new = {"project":"p","packages":{"a":{"tasks":{"T001":"open"},"requirements":None}}}
