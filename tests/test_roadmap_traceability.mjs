@@ -111,4 +111,3 @@ const droppedManifest=clone(inventory);delete droppedManifest.legacy_source_mani
 const changedNotes=clone(inventory);changedNotes.notes=["arbitrary"];assert.ok(validateSourceInventoryCandidate(changedNotes,inventory).includes("prior inventory provenance changed"));
 const changedDate=clone(inventory);changedDate.as_of="2026-12-26";assert.ok(validateSourceInventoryCandidate(changedDate,inventory).includes("prior inventory provenance changed"));
 console.log("Source inventory: synthetic 23-project normalization, 29 negatives, 11 continuity controls PASS; no authority or task closure.");
-

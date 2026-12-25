@@ -162,4 +162,3 @@ export function normalizeSourceInventoryCandidate(input,prior=null){
    source_refs:[...p.historical_refs.map(r=>({source_id:refKey(p.label,"historical",r.baseline_ref),source:clone(r)})),
     ...p.new_roadmap_candidates.map(r=>({source_id:refKey(p.label,"candidate",r),source:clone(r)}))].sort(byKey("source_id"))})).sort(byKey("project_id"))};
 }
-
