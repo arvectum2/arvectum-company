@@ -258,3 +258,49 @@ test("local changed receipt remains separate; incomplete scope is null and uncov
  assert.match(subsetHtml,/data-local-board="partial"/);
  assert.match(subsetHtml,/Открытые \(только данные пути\)<\/dt><dd class="muted">неизвестно/);
 });
+
+
+test("supplement metric coverage counts known values including zero and rejects false totals",()=>{
+ const v=fixture(),remotePin="c".repeat(40);
+ for(const [id,label] of [["known","Known metrics"],["zero","Explicit zero"]]){
+  const c=structuredClone(v.projection.cards[0]);c.project_id=id;c.label=label;
+  v.projection.cards.push(c);v.supplement.projection.cards.push({project_id:id,label,supplements:[]});
+ }
+ v.projection.summary.projects=3;v.projection.summary.coverage_counts[UNKNOWN]=3;
+ v.supplement.local_summary=structuredClone(v.projection.summary);
+ for(const c of v.supplement.projection.cards){
+  const counts=c.project_id==="fake-id"?{native_boards:1,open_markers:5,literal_definition_ids:null,unparsed_marker_rows:null}:
+   c.project_id==="known"?{native_boards:2,open_markers:32,literal_definition_ids:9,unparsed_marker_rows:1}:
+   {native_boards:1,open_markers:0,literal_definition_ids:0,unparsed_marker_rows:0};
+  c.supplements.push({project_id:c.project_id,source_id:"owner/"+c.project_id,source_scope:REMOTE,
+   source_commit:remotePin,source_report_sha256:v.supplement.remote_report_sha256,counts});
+ }
+ v.supplement.projection.summary[REMOTE]={observed_projects:3,
+  counts:{native_boards:4,open_markers:37,literal_definition_ids:9,unparsed_marker_rows:1},
+  known_observations:{native_boards:3,open_markers:3,literal_definition_ids:2,unparsed_marker_rows:2}};
+ const base=v.supplement.projection.cards[0];
+ base.supplements.push({project_id:base.project_id,source_id:"isolated-source",source_scope:ISOLATED,
+  source_commit:remotePin,source_report_sha256:v.supplement.remote_report_sha256,
+  counts:{native_boards:null,open_markers:0,literal_definition_ids:null,unparsed_marker_rows:null}});
+ v.supplement.projection.summary[ISOLATED]={observed_projects:1,
+  counts:{native_boards:null,open_markers:0,literal_definition_ids:null,unparsed_marker_rows:null},
+  known_observations:{native_boards:0,open_markers:1,literal_definition_ids:0,unparsed_marker_rows:0}};
+ const html=renderOfflineReport(v);
+ assert.match(html,/9 явных ID определений <small>\(данные по 2 из 3 проектов\)<\/small>/);
+ assert.match(html,/<b>37<\/b> открытых маркеров <small>\(данные по 3 из 3 проектов\)<\/small>/);
+ assert.match(html,/неизвестно досок <small>\(данные по 0 из 1 проектов\)<\/small>/);
+ assert.match(html,/<b>0<\/b> открытых маркеров <small>\(данные по 1 из 1 проектов\)<\/small>/);
+ for(const edit of [
+  x=>x.supplement.projection.summary[REMOTE].known_observations.literal_definition_ids=3,
+  x=>x.supplement.projection.summary[REMOTE].known_observations.literal_definition_ids=4,
+  x=>x.supplement.projection.summary[REMOTE].known_observations.literal_definition_ids=-1,
+  x=>delete x.supplement.projection.summary[REMOTE].known_observations,
+  x=>x.supplement.projection.summary[REMOTE].counts.literal_definition_ids=10,
+  x=>x.supplement.projection.cards[0].supplements[0].counts.literal_definition_ids=0,
+  x=>x.supplement.projection.summary[ISOLATED].counts.native_boards=0,
+  x=>x.supplement.projection.summary[REMOTE].observed_projects=2,
+  x=>x.supplement.projection.cards[0].supplements.push(structuredClone(x.supplement.projection.cards[0].supplements[0]))
+ ]){
+  const bad=structuredClone(v);edit(bad);assert.throws(()=>renderOfflineReport(bad));
+ }
+});
