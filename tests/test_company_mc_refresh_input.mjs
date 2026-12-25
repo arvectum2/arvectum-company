@@ -114,9 +114,11 @@ function baseReport(rows) {
         cards:cards.map(c=>({project_id:c.project_id,label:c.label,supplements:c.project_id==="B"?
           [{project_id:"B",source_id:"owner/beta",source_scope:remote,source_commit:oid,
             source_report_sha256:hash,counts:remoteCounts}]:[]})),
-        summary:{[remote]:{observed_projects:1,counts:remoteCounts},
+        summary:{[remote]:{observed_projects:1,counts:remoteCounts,known_observations:{
+            native_boards:1,open_markers:1,literal_definition_ids:1,unparsed_marker_rows:1}},
           [isolated]:{observed_projects:0,counts:{native_boards:null,open_markers:null,
-            literal_definition_ids:null,unparsed_marker_rows:null}}}}}};
+            literal_definition_ids:null,unparsed_marker_rows:null},known_observations:{
+            native_boards:0,open_markers:0,literal_definition_ids:0,unparsed_marker_rows:0}}}}}};
 }
 
 test("four explicit files create actual renderer HTML, preserving prior data/priority",()=>{
