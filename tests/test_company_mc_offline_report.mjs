@@ -195,3 +195,66 @@ test("report filters distinguish known local zero from unknown and keep remote s
  ui2.set("primary-observation","observed");assert.equal(ui2.visible().length,1);
  ui2.set("primary-observation","not_supplied");assert.equal(ui2.visible().length,1);
 });
+
+test("local changed receipt remains separate; incomplete scope is null and uncovered project unknown",()=>{
+ const v=fixture(),label="Observed project",pid="known-project",base="c".repeat(40),cur="d".repeat(40);
+ const priorCounts={native_boards_observed:2,open:2,checked_unverified:0,unknown_duplicate_id:0,unparsed_marker_rows:0,strict_parser_pass:2,strict_parser_hold:0,roadmap_sources_observed:0};
+ v.projection.cards.push({project_id:pid,label,coverage:"examined_native_boards_partial",source_commit:base,counts:priorCounts,actual_acceptance_verified:false,remote_current_verified:false});
+ v.projection.summary={projects:2,native_boards:2,marker_id_counts:{checked_unverified:0,open:2,unknown_duplicate_id:0},strict_pass:2,strict_hold:0,unparsed_marker_rows:0,roadmap_sources_observed:0,coverage_counts:{examined_native_boards_partial:1,no_native_board_observed_in_examined_path:0,[UNKNOWN]:1}};
+ v.supplement.local_summary=structuredClone(v.projection.summary);
+ v.supplement.projection.cards.push({project_id:pid,label,supplements:[]});
+ const PRIMARY="prior_pinned_native_boards_at_observed_public_remote_main";
+ const one={project_id:pid,source_scope:PRIMARY,repository:"example",path:"specs/one/tasks.md"};
+ const two={...one,path:"specs/two/tasks.md"};
+ const before={blob_oid:"a".repeat(40),sha256:"1".repeat(64),bytes:10};
+ const changed={blob_oid:"b".repeat(40),sha256:"2".repeat(64),bytes:14};
+ const counted={checked_unverified:1,open:3,unknown_duplicate_id:0,unknown_marker:0,unparsed_marker_rows:0,marker_occurrences:4};
+ const falseFlags={complete_company_coverage:false,actual_acceptance_verified:false,execution_authorized:false,historic_base_modified:false};
+ const source_results=[
+  {...one,base_commit:base,prior_fingerprint:before,current_commit:cur,supplied_current_fingerprint:changed,supplied_observed_utc:"2026-01-02T10:00:00Z",status:"changed_text_counted",counts:counted},
+  {...two,base_commit:base,prior_fingerprint:before,current_commit:null,supplied_current_fingerprint:null,supplied_observed_utc:null,status:"unknown_missing_receipt",counts:null}
+ ];
+ v.base_inventory_sha256="e".repeat(64);
+ v.local_board_review={schema:"company.mc.local-board-review-input/1",base_brief_sha256:v.base_brief_sha256,base_inventory_sha256:v.base_inventory_sha256,receipt_report_sha256:"f".repeat(64),prior_boards:[{...one,base_commit:base,...before},{...two,base_commit:base,...before}],
+  report:{schema:"company.mc.local-board-read-review/1",scope:"explicit_local_git_objects_only",remote_current_verified:false,...falseFlags,missing:[{...two,reason:"unknown_exact_local_board_unreadable"}],
+   receipt_review:{schema:"company.mc.supplied-board-receipt-review/1",scope:"supplied_prior_board_paths_only",receipt_authentication_verified:false,...falseFlags,source_results,
+    project_scope_summaries:[{project_id:pid,source_scope:PRIMARY,expected_prior_paths:2,counted_paths:1,paths_without_recomputed_counts:1,counts:null}]}}};
+ const pre=structuredClone(v),html=renderOfflineReport(v);
+ assert.deepEqual(v,pre);
+ assert.match(html,/data-local-board="partial"/);
+ assert.match(html,/data-local-board="unknown"/);
+ assert.match(html,/Предоставлено 2 из 2 ранее наблюдавшихся досок; пересчитано 1/);
+ assert.match(html,/исходный текст изменён/);
+ assert.match(html,/открытых маркеров 3/);
+ assert.match(html,/Открытые \(только данные пути\)<\/dt><dd class="muted">неизвестно/);
+ assert.doesNotMatch(html,/data-current-primary=/);
+ assert.match(html,/data-label="observed project"[^>]*data-local-open="has_open" data-primary-observation="not_supplied"/);
+ assert.match(html,/data-label="example &lt;lab&gt;"[^>]*data-local-open="unknown" data-primary-observation="not_supplied"/);
+ for(const mutate of [
+  x=>x.local_board_review.base_inventory_sha256="0".repeat(64),
+  x=>x.local_board_review.prior_boards[0].path="../tasks.md",
+  x=>x.local_board_review.prior_boards[0].base_commit="0".repeat(40),
+  x=>x.local_board_review.report.receipt_review.source_results[0].path="specs/invented/tasks.md",
+  x=>x.local_board_review.report.receipt_review.source_results[0].counts.marker_occurrences=0,
+  x=>x.local_board_review.report.receipt_review.source_results[0].supplied_observed_utc="2026-02-30T00:00:00Z",
+  x=>x.local_board_review.report.receipt_review.source_results[1].counts=counted,
+  x=>x.local_board_review.report.receipt_review.project_scope_summaries[0].counts=counted,
+  x=>x.local_board_review.report.missing=[],
+  x=>x.local_board_review.report.remote_current_verified=true
+ ]){
+  const bad=structuredClone(v);mutate(bad);assert.throws(()=>renderOfflineReport(bad));
+ }
+ // If no missing board remains, supplied subset totals can be shown, but never
+ // labeled as current remote main, and never promoted into historic counts.
+ const all=structuredClone(v),r=all.local_board_review.report;
+ r.missing=[];Object.assign(r.receipt_review.source_results[1],{current_commit:cur,supplied_current_fingerprint:before,supplied_observed_utc:"2026-01-02T10:00:00.000Z",status:"unchanged_text_counted",counts:{checked_unverified:0,open:1,unknown_duplicate_id:0,unknown_marker:0,unparsed_marker_rows:0,marker_occurrences:1}});
+ Object.assign(r.receipt_review.project_scope_summaries[0],{counted_paths:2,paths_without_recomputed_counts:0,counts:{...counted,open:4,marker_occurrences:5}});
+ assert.match(renderOfflineReport(all),/data-local-board="counted"/);
+ const subset=structuredClone(all),ls=subset.local_board_review;
+ ls.prior_boards.pop();ls.report.receipt_review.source_results.pop();
+ Object.assign(ls.report.receipt_review.project_scope_summaries[0],{expected_prior_paths:1,counted_paths:1,paths_without_recomputed_counts:0,counts:counted});
+ const subsetHtml=renderOfflineReport(subset);
+ assert.match(subsetHtml,/Предоставлено 1 из 2 ранее наблюдавшихся досок; пересчитано 1/);
+ assert.match(subsetHtml,/data-local-board="partial"/);
+ assert.match(subsetHtml,/Открытые \(только данные пути\)<\/dt><dd class="muted">неизвестно/);
+});

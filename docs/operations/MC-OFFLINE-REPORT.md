@@ -64,6 +64,23 @@ The JSON object consists of:
   Each card shows the historical counts and separate refresh observation;
   absence of this optional object leaves the original offline view intact.
 
+- optional `local_board_review`: `schema="company.mc.local-board-review-input/1"`,
+  matching `base_brief_sha256` and `base_inventory_sha256`, SHA-256
+  `receipt_report_sha256` of the supplied local-reader result, the explicit
+  earlier `prior_boards` manifest accepted by the receipt adapter, and
+  `report` equal to the output of
+  `python3 -m tools.company_mc_local_board_read INPUT.json`. This adds
+  a separate local-observation section for each project/scope, including
+  changed source text and marker counts for exactly supplied paths. The
+  prior manifest may cover fewer paths than the earlier snapshot; any
+  omitted or unreadable board stays unknown, not zero. A partial supplied
+  scope has null totals. The earlier source pin, project/scope membership,
+  prior fingerprint, receipt status, known/unknown marker counts and
+  aggregate counts must match. The renderer does not authenticate the
+  supplied manifest or receipt-report hash; the caller provides them from
+  the previously reviewed source and exact local result. No local paths,
+  raw board text, remote-main freshness or completion claims are emitted.
+
 Project identity membership and summary binding are checked when rendering.
 Use the existing source-inventory/brief/supplement projectors rather than
 inventing an additional scanner or filling missing counts. Null is
