@@ -1,0 +1,59 @@
+# Offline Mission Control report
+
+This standalone, read-only renderer displays a **partial source snapshot**, not
+the live owner queue, accepted work, current repository state or permission to
+execute. It does not scan repositories, read service credentials, call a
+network endpoint, write files, or alter an admitted Company/OS source.
+
+## Use
+
+```sh
+node tools/company_mc_offline_report.mjs INPUT.json > project-report.html
+```
+
+The single explicit file is read as UTF-8 JSON. The CLI renders in memory and
+writes only HTML to stdout after validation; the caller chooses the output
+destination (the redirection is not performed by the tool). Exit 2 means wrong
+arguments; exit 1 means unreadable, malformed or incompatible input, with no
+partial HTML; exit 0 means rendered. Open the generated HTML in a browser; it
+includes in-page search and filters and uses no external assets.
+
+## Input
+
+The JSON object consists of:
+
+- `as_of`, `supplement_as_of`: source observation dates, YYYY-MM-DD; not the
+  application execution time.
+- `base_brief_sha256`: the SHA-256 of the sealed input brief candidate.
+- `projection`: already validated output of
+  `tools/company_mc_brief_projection.py::project_brief_counts`, with
+  `coverage="partial"`, `actual_acceptance_verified=false`,
+  `complete_company_coverage=false`, project `cards` (ID, label, local
+  coverage, source-commit pin, counts and evidence qualifications) and the
+  corresponding `summary`. This is the projection of the
+  `arvectum.company.mission-control.project-brief-candidate/2` source, not
+  the source candidate itself.
+- `supplement`: the separate bound supplement object,
+  `schema="company.mc.source-supplements/1"`, `base_brief_sha256` matching the
+  base, `remote_report_sha256`, unchanged `local_summary`, and
+  `projection` from `project_source_supplements` (both public remote main
+  observations and isolated noncanonical observations remain separate, with
+  per-scope counts, project identities and source pins).
+- optional `owner_priority_project`: one exact existing project label to
+  show first with the P0 marker; explicit owner preference only, not a
+  measured progress indicator. If omitted or null, no priority is assigned.
+
+Project identity membership and summary binding are checked when rendering.
+Use the existing source-inventory/brief/supplement projectors rather than
+inventing an additional scanner or filling missing counts. Null is
+unknown, zero is an explicit observation. Counts from different source scopes
+are not added to the local denominator. The renderer does not authenticate
+hashes or independently establish canonical status, freshness or acceptance;
+those must be assessed separately. The source code contains no project
+snapshot data.
+
+```sh
+node --test tests/test_company_mc_offline_report.mjs
+```
+
+Tests use fictitious data only; no network or actual private inputs.
