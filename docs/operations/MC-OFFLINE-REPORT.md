@@ -82,6 +82,11 @@ The JSON object consists of:
   raw board text, remote-main freshness or completion claims are emitted.
 
 Project identity membership and summary binding are checked when rendering.
+Each supplemental scope aggregate displays the number of projects with known
+values for every metric, against the number of observed projects in that scope.
+Known explicit zero counts toward coverage; null does not. The renderer
+reconciles each aggregate sum and known-observation count with its supplied
+project rows and rejects incompatible coverage or duplicate project/scope rows.
 Use the existing source-inventory/brief/supplement projectors rather than
 inventing an additional scanner or filling missing counts. Null is
 unknown, zero is an explicit observation. Counts from different source scopes
