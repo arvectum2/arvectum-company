@@ -47,15 +47,8 @@ def task_inventory(text):
             for mark, i in rows}
 
 
-def task_marker_observations(text):
-    """Partial diagnostic index of literal checklist marks, not task acceptance.
-
-    Unparsed rows and repeated IDs remain visible, never counted as checked/open.
-    The strict task_inventory contract remains unchanged.
-    """
+def _task_marker_rows(text):
     row = re.compile(r"^\s*[-*]\s+\[([ xX!~])\]")
-    by_id = {}
-    unparsed = []
     for line_no, line in enumerate(text.splitlines(), 1):
         mark = row.match(line)
         if not mark:
@@ -64,11 +57,24 @@ def task_marker_observations(text):
         # Preserve nonstandard marks as unknown; extract only the existing ID grammar.
         candidate = line[:mark.start(1)] + " " + line[mark.end(1):]
         task = TASK.match(candidate)
+        yield (line_no, marker, task.group(2) if task else None,
+               candidate[task.end():] if task else "")
+
+
+def task_marker_observations(text):
+    """Partial diagnostic index of literal checklist marks, not task acceptance.
+
+    Unparsed rows and repeated IDs remain visible, never counted as checked/open.
+    The strict task_inventory contract remains unchanged.
+    """
+    by_id = {}
+    unparsed = []
+    for line_no, marker, identity, _ in _task_marker_rows(text):
         obs = {"line": line_no, "marker": marker}
-        if not task:
+        if identity is None:
             unparsed.append(obs)
         else:
-            by_id.setdefault(task.group(2), []).append(obs)
+            by_id.setdefault(identity, []).append(obs)
     tasks, duplicates = {}, {}
     for identity, occurrences in sorted(by_id.items()):
         if len(occurrences) > 1:
@@ -83,6 +89,54 @@ def task_marker_observations(text):
             "marker_occurrences": len(unparsed) + sum(map(len, by_id.values())),
             "actual_acceptance_verified": False}
 
+
+# Bounded to the recognized spec.md definition families. No range expansion
+# or interpretation of free text, and no matching across specs.
+LITERAL_REQUIREMENT = re.compile(r"(?<![\w-])(?:FR-\d+(?:-\d+)*|AT-\d+(?:-\d+)*|MC-R\d+)(?![\w-])")
+
+
+def task_requirement_link_observations(text, requirement_ids, duplicate_requirement_ids=()):
+    """Return literal same-line/same-spec references, not semantic coverage."""
+    definitions = set(unique(list(requirement_ids), "requirement definitions"))
+    ambiguous = set(unique(list(duplicate_requirement_ids), "ambiguous definitions"))
+    if not ambiguous <= definitions or not all(
+            isinstance(i, str) and LITERAL_REQUIREMENT.fullmatch(i) for i in definitions):
+        raise ValueError("invalid literal definition inventory")
+    markers = task_marker_observations(text)
+    mentions = {i: set() for i in markers["tasks"]}
+    for _, _, identity, suffix in _task_marker_rows(text):
+        if identity is not None:
+            mentions[identity].update(LITERAL_REQUIREMENT.findall(suffix))
+    links = {}
+    for identity, state in markers["tasks"].items():
+        cited = mentions[identity]
+        unresolved = cited - definitions | (cited & ambiguous)
+        if state == "unknown_duplicate_id":
+            matched = set()
+            unresolved = cited
+            link_state = "unknown_duplicate_task_identity"
+        else:
+            matched = cited & (definitions - ambiguous)
+            if not cited:
+                link_state = "unknown_unspecified_literal_reference"
+            elif not matched:
+                link_state = "unknown_unmatched_literal_reference"
+            elif unresolved:
+                link_state = "partial_literal_reference"
+            else:
+                link_state = "literal_reference_matched"
+        links[identity] = {"task_marker_state": state, "link_state": link_state,
+                           "literal_mentions": sorted(cited),
+                           "matched_requirement_ids": sorted(matched),
+                           "unresolved_requirement_ids": sorted(unresolved)}
+    covered = {i for link in links.values() for i in link["matched_requirement_ids"]}
+    return {"task_links": links,
+            "link_counts": dict(Counter(link["link_state"] for link in links.values())),
+            "recognized_requirement_ids": sorted(definitions),
+            "ambiguous_requirement_ids": sorted(ambiguous),
+            "requirements_without_literal_task_reference": sorted(definitions - covered),
+            "unparsed_markers": markers["unparsed_markers"],
+            "actual_acceptance_verified": False}
 
 def parse_museum(registry, spec, acceptance):
     rows = list(csv.DictReader(io.StringIO(registry), delimiter="^"))
