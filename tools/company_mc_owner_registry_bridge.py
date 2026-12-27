@@ -1,0 +1,271 @@
+"""AMC registry adapter over injected, owner-bound domain ports, no configured DB/API."""
+from dataclasses import dataclass
+from datetime import datetime,timezone
+from typing import Protocol,Mapping
+from uuid import UUID,uuid5
+import hashlib,json,re
+from tools.company_mc_owner_registry import (
+    RegistrySnapshot,TenderCard,ContractCard,RegistryEvent,RegistryCommand,
+    RegistryResult,RegistryConflict,FormError,
+)
+
+@dataclass(frozen=True)
+class OwnerBinding:
+    organization_id:str
+    actor_id:str
+    owner_identity_sha256:str
+    label:str
+    def __post_init__(self):
+        if self.organization_id not in ("arvectum","sionika") or not self.actor_id or len(self.actor_id)>128 or not re.fullmatch("[0-9a-f]{64}",self.owner_identity_sha256):
+            raise ValueError("owner scope")
+
+class TenderPort(Protocol):
+    binding:OwnerBinding
+    def list(self)->list[dict]:...
+    def command(self,payload:dict)->dict:...
+    def history(self,deal_id:str)->list[dict]:...
+class ContractPort(Protocol):
+    binding:OwnerBinding
+    def list(self)->list[dict]:...
+    def command(self,cmd:RegistryCommand)->dict:...
+    def history(self,contract_id:str)->list[dict]:...
+
+def need(ok,message="Некорректные сведения реестра."):
+    if not ok:raise FormError(message)
+def nullable(x):return x or None
+def money(v):
+    need(v is None or type(v) is int and 1<=v<=10**15,"Укажите положительную сумму либо оставьте поле пустым.")
+    return v
+
+def tender_payload(cmd):
+    """Stable exact request from form only, independent of mutable DB state."""
+    need(cmd.entity=="tender")
+    v=cmd.values
+    out=dict(operation=cmd.action,deal_id=cmd.record_id,expected_revision=cmd.expected_revision,idempotency_key=cmd.idempotency_key)
+    if v.get("reason"):out["correction_reason"]=v["reason"]
+    if cmd.action=="CREATE":
+        # Manual identity bound to the same request across retries; no invented source authority.
+        out["create"]={"title":v["title"],"customer_name":nullable(v["buyer"]),"request_awm_prepare":False,
+            "facts":{"identity":{"manual_id":"amc-"+cmd.idempotency_key},"law":v["law"],"source_url":v["source_url"],
+                     "reported_procedure_id":nullable(v["reported_procedure_id"]),"reported_source":nullable(v["source"]),"reported_lot":nullable(v["lot_id"]), "reported_eis_url":v.get("reported_eis_url"),"reported_etp_url":v.get("reported_etp_url"),"service_kind":v["service_kind"],
+                     "nmc_kopecks":money(v["nmc_kopecks"]),"complaint_status":nullable(v["complaint_status"]),"notes":nullable(v["notes"])}}
+    elif cmd.action=="EDIT":
+        out["edit"]={"title":v["title"],"customer_name":nullable(v["buyer"]),"source_url":v["source_url"],
+                     "reported_procedure_id":nullable(v["reported_procedure_id"]),"reported_source":nullable(v["source"]),"reported_lot":nullable(v["lot_id"]), "reported_eis_url":v.get("reported_eis_url"),"reported_etp_url":v.get("reported_etp_url"),"nmc_kopecks":money(v["nmc_kopecks"]),
+                     "complaint_status":nullable(v["complaint_status"]),"notes":nullable(v["notes"])}
+        if "service_kind" in v:out["edit"]["service_kind"]=v["service_kind"]
+    elif cmd.action=="RECORD_SUBMITTED":
+        need(v.get("attest") is True and v.get("submitted") is True)
+        out["submit"]={"offer_kopecks":money(v["offer_kopecks"])}
+        if v["submitted_date"] is not None:out["submit"]["submitted_date"]=v["submitted_date"]
+    elif cmd.action=="RECORD_DECISION":
+        need(v.get("attest") is True);out["decision"]={"owner_decision":v["decision"]}
+    elif cmd.action=="RECORD_OUTCOME":
+        need(v.get("attest") is True)
+        out["outcome"]={"owner_outcome":v["outcome"],"award_kopecks":money(v["award_kopecks"])}
+        if v["outcome_date"] is not None:out["outcome"]["outcome_date"]=v["outcome_date"]
+    elif cmd.action in ("ARCHIVE","RESTORE","RETRACT_SUBMISSION","REQUEST_AWM_PREPARE"):
+        need(v.get("attest") is True)
+    else:raise FormError("Неподдерживаемое действие.")
+    return out
+
+def _history(rows):
+    return tuple(RegistryEvent(revision=x["revision"],action=x["operation"],recorded_at_utc=x.get("created_at"),reason=x.get("correction_reason") or x.get("reason") or "",provenance=x.get("source") or "OWNER_REPORTED") for x in rows[:100])
+
+def _tender(v,binding,contracts,history=()):
+    need(v["organization_id"]==binding.organization_id and v["source"]=="OWNER_REPORTED" and v["currency"]=="RUB")
+    ident=v["identity"];handoffs=v["handoffs"]
+    h=handoffs[-1] if handoffs else None;state="NOT_REQUESTED";cid=None
+    if h:
+        hs=h["state"]
+        state={"PENDING":"PENDING","REVOKED":"REVOKED","REVIEW_REQUIRED":"REVIEW_REQUIRED","ACKNOWLEDGED":"REVIEW_REQUIRED"}.get(hs,"REVIEW_REQUIRED")
+        if hs=="ACKNOWLEDGED" and h["event_kind"]=="AWM_PREPARE":
+            c=contracts.get(h["contract_id"])
+            if c and c.get("deal_id")==v["deal_id"] and c.get("handoff_event_id")==h["handoff_event_id"] and c.get("owner_outcome_revision")==h["owner_outcome_revision"]:
+                state="CREATED";cid=h["contract_id"]
+    return TenderCard(deal_id=v["deal_id"],revision=v["revision"],title=v["title"],buyer=v["customer_name"] or "",
+        source=v.get("reported_source") or "",law=v["law"],native_id=ident.get("native_id") or "",
+        lot_id=v.get("reported_lot") or "",reported_procedure_id=v["reported_procedure_id"] or "",service_kind=v["service_kind"],
+        source_url=v["source_url"],reported_eis_url=v.get("reported_eis_url"),reported_etp_url=v.get("reported_etp_url"),nmc_kopecks=v["nmc_kopecks"],offer_kopecks=v["offer_kopecks"],award_kopecks=v["award_kopecks"],
+        submitted_date=v["submitted_date"],submitted=v["submitted"],submitted_instant=v["submitted_at_utc"],decision=v["owner_decision"],
+        outcome=v["owner_outcome"],outcome_date=v["outcome_date"],outcome_instant=v["outcome_at_utc"],archived=v["archived"],
+        awm_preparation_allowed=binding.organization_id=="arvectum" and v["service_kind"]=="WEB_MAINTENANCE" and v.get("reported_contract_state") is None,
+        handoff_state=state,handoff_contract_id=cid,reported_contract_state=v.get("reported_contract_state"),reported_contract_kopecks=v.get("reported_contract_kopecks"),notes=v["notes"] or "",complaint_status=v["complaint_status"] or "",history=history)
+
+def _contract(v,binding,history=()):
+    need(v["organization_id"]==binding.organization_id and v["currency"]=="RUB" and v["company"]=="arvectum"
+        and v["operational_admission"]=="NOT_INFERRED_FROM_CONTRACT_REGISTER")
+    return ContractCard(contract_id=v["contract_id"],revision=v["revision"],title=v["title"] or "",
+        customer=v["customer_name"] or "",linked_deal_id=v["deal_id"],number=v["contract_number"] or "",
+        signed_date=v["contract_date"],amount_kopecks=v["amount_kopecks"],
+        start_date=v["period_start"],end_date=v["period_end"],phase=v["business_phase"],signed_state=v["contract_state"],
+        activation_state="UNKNOWN",archived=v["business_phase"]=="ARCHIVED",notes=v.get("owner_notes") or "",history=history)
+
+class OwnerRegistryBridge:
+    def __init__(self,binding,tenders,contracts=None,after_contract_commit=None):
+        need(type(binding) is OwnerBinding and tenders.binding==binding)
+        need(contracts is None or binding.organization_id=="arvectum" and contracts.binding==binding)
+        self.binding=binding;self.tenders=tenders;self.contracts=contracts
+        need(after_contract_commit is None or contracts is not None and callable(after_contract_commit))
+        self.after_contract_commit=after_contract_commit;self.projection_notice=None
+    def snapshot(self):
+        cv=self.contracts.list() if self.contracts else []
+        need(len(cv)==len({v["contract_id"] for v in cv}))
+        by={v["contract_id"]:v for v in cv}
+        contracts=tuple(_contract(v,self.binding,_history(self.contracts.history(v["contract_id"]))) for v in cv)
+        tv=self.tenders.list();need(len(tv)==len({v["deal_id"] for v in tv}))
+        tenders=tuple(_tender(v,self.binding,by,_history(self.tenders.history(v["deal_id"]))) for v in tv)
+        return RegistrySnapshot(self.binding.label,tenders,contracts,False,contract_writable=self.contracts is not None,projection_notice=self.projection_notice)
+    def _publish_after_commit(self):
+        if self.after_contract_commit is None:return
+        try:
+            result=self.after_contract_commit(self.binding)
+            state=result.state
+            self.projection_notice=None if state in ("PUBLISHED","REFRESHED","UNCHANGED") else state if state in ("STALE_CANDIDATE","CONFLICT","BUSY","UNAVAILABLE","UNCONFIRMED_READBACK") else "UNAVAILABLE"
+        except Exception:self.projection_notice="UNAVAILABLE"
+    def execute(self,cmd):
+        need(type(cmd) is RegistryCommand and cmd.owner_identity_sha256==self.binding.owner_identity_sha256,"Нет доступа к реестру.")
+        if cmd.entity=="tender":
+            v=self.tenders.command(tender_payload(cmd));need(v["organization_id"]==self.binding.organization_id)
+            # UI does not ACK; exact internal domain consumer, if admitted, owns ACK.
+            if cmd.action=="REQUEST_AWM_PREPARE":self._publish_after_commit()
+            return RegistryResult(v["deal_id"],v["revision"],None)
+        if cmd.entity=="contract" and self.contracts:
+            v=self.contracts.command(cmd);need(v["organization_id"]==self.binding.organization_id)
+            self._publish_after_commit()
+            return RegistryResult(v["contract_id"],v["revision"])
+        raise FormError("Этот раздел недоступен для выбранной организации.")
+
+class LocalTenderPort:
+    """Explicit embedding boundary: caller supplies approved session factory,
+    exact domain module/model, verified principal binding and clock. No default
+    database configuration, and no SQL in AMC."""
+    def __init__(self,binding,principal,session_factory,service,command_model,clock,conflict_errors=(),prepare_consumer=None):
+        need(principal.organization_id==binding.organization_id and principal.actor_id==binding.actor_id and principal.role=="owner")
+        self.binding=binding;self.principal=principal;self.sessions=session_factory;self.service=service;self.model=command_model;self.clock=clock;self.conflict_errors=conflict_errors;self.prepare_consumer=prepare_consumer
+        need(prepare_consumer is None or binding.organization_id=="arvectum")
+    def list(self):
+        with self.sessions() as session:
+            return self.service.list_owner_tenders(session,self.principal,include_archived=True)
+    def history(self,deal_id):
+        with self.sessions() as session:
+            return self.service.list_owner_history(session,self.principal,deal_id)
+    def command(self,payload):
+        try:
+            c=self.model.model_validate_json(json.dumps(payload,ensure_ascii=False,allow_nan=False))
+            with self.sessions() as session:
+                with session.begin():
+                    at=self.clock()
+                    result=self.service.apply_owner_command(session,self.principal,c,clock=at)
+                    # Only the owner's explicit prepare command, never discovery,
+                    # WON alone, historical import or ordinary card refresh.
+                    if payload["operation"]=="REQUEST_AWM_PREPARE" and self.prepare_consumer is not None:
+                        refs=[h for h in result["handoffs"] if h["event_kind"]=="AWM_PREPARE" and h["state"]=="PENDING" and h["owner_outcome_revision"]==result["revision"]]
+                        need(len(refs)==1 and result["organization_id"]==self.binding.organization_id,"Запрос подготовки не подтверждён.")
+                        h=refs[0];receipt=self.prepare_consumer(session,h["handoff_event_id"],at)
+                        need((receipt.contract_id,receipt.organization_id,receipt.deal_id,receipt.handoff_event_id,receipt.owner_outcome_revision,receipt.contract_state,receipt.business_phase)==
+                             (h["contract_id"],self.binding.organization_id,result["deal_id"],h["handoff_event_id"],h["owner_outcome_revision"],"DRAFT","PREPARATION"),"Подготовка договора не подтверждена.")
+                    # Original command receipt is immutable (may say pending);
+                    # post-redirect GET reads actual current ACK + contract row.
+                    return result
+        except (self.service.RegisterConflict,*self.conflict_errors):raise RegistryConflict() from None
+        except (ValueError,LookupError,PermissionError) as e:
+            # Do not leak raw domain validation or identity values.
+            raise FormError("Проверьте значения и порядок действий карточки.") from None
+        except Exception:raise RuntimeError("registry unavailable") from None
+
+_MANUAL_CONTRACT_NS=UUID("a686024e-6201-4cac-a902-05e01d60a3b7")
+def _contract_money(v):
+    need(v is None or type(v) is int and 0<=v<=10**15,"Проверьте сумму договора.")
+    return v
+def _contract_fields(v):
+    return {"title":nullable(v["title"]),"customer_name":nullable(v["customer"]),
+            "contract_number":nullable(v["number"]),"amount_kopecks":_contract_money(v["amount_kopecks"]),
+            "period_start":v["start_date"],"period_end":v["end_date"],"contract_date":v["signed_date"],"owner_notes":nullable(v["notes"])}
+def _owner_attestation(binding,cmd):
+    # Server-bound owner assertion, NOT a signed-contract content hash or signature.
+    need(type(cmd.form_issued_at_utc) is str and datetime.fromisoformat(cmd.form_issued_at_utc).utcoffset() is not None,"Подтверждение подписания требует актуальной формы.")
+    raw={"organization_id":binding.organization_id,"actor_id":binding.actor_id,
+         "owner_identity_sha256":binding.owner_identity_sha256,"idempotency_key":cmd.idempotency_key,
+         "contract_id":cmd.record_id,"expected_revision":cmd.expected_revision,"action":cmd.action,
+         "form_issued_at_utc":cmd.form_issued_at_utc,"values":dict(cmd.values)}
+    return hashlib.sha256(json.dumps(raw,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()).hexdigest()
+
+class LocalContractPort:
+    """Uses exact AWM domain functions with caller-owned repo context.
+    No SQL or handoff consumer here; no real configuration supplied."""
+    def __init__(self,binding,repo_context,domain,clock):
+        need(binding.organization_id=="arvectum")
+        self.binding=binding;self.repos=repo_context;self.domain=domain;self.clock=clock
+    def list(self):
+        with self.repos() as repo:
+            return [r.owner_projection() for r in repo.list(self.binding.organization_id,include_archived=True)]
+    def history(self,contract_id):
+        with self.repos() as repo:
+            return [{"revision":x.revision,"operation":x.action,"created_at":x.at,"reason":x.reason,"source":("LEGACY_OWNER_FACTS" if x.action=="LEGACY_IMPORT" else "OWNER_REPORTED_LINK" if x.action=="LINK_DEAL" else "OWNER_REPORTED")} for x in repo.audit(self.binding.organization_id,contract_id)]
+    def command(self,cmd):
+        need(cmd.owner_identity_sha256==self.binding.owner_identity_sha256 and cmd.entity=="contract")
+        v=cmd.values;org=self.binding.organization_id
+        args={"organization_id":org,"actor":self.binding.actor_id,"reason":v.get("reason") or "Ручное редактирование владельцем","key":cmd.idempotency_key,"at":self.clock()}
+        rid=cmd.record_id;rev=cmd.expected_revision
+        try:
+            with self.repos() as repo:
+                if cmd.action=="CREATE":
+                    cid=str(uuid5(_MANUAL_CONTRACT_NS,json.dumps([org,cmd.idempotency_key],separators=(",",":"))))
+                    r=self.domain.create(repo,contract_id=cid,fields=_contract_fields(v),**args)
+                elif cmd.action=="EDIT":
+                    r=self.domain.edit(repo,contract_id=rid,expected_revision=rev,changes=_contract_fields(v),**args)
+                elif cmd.action in ("RECORD_PHASE","RECORD_SIGNATURE"):
+                    need(v.get("attest") is True)
+                    changes={"business_phase":v["phase"]} if cmd.action=="RECORD_PHASE" else {"contract_state":v["signed_state"],"contract_date":v["signed_date"]}
+                    if cmd.action=="RECORD_SIGNATURE" and v["signed_state"]=="SIGNED":
+                        changes.update(attestation="OWNER_RECORDED",attestation_sha256=_owner_attestation(self.binding,cmd))
+                    r=self.domain.edit(repo,contract_id=rid,expected_revision=rev,changes=changes,**args)
+                elif cmd.action=="ARCHIVE":
+                    need(v.get("attest") is True);r=self.domain.archive(repo,contract_id=rid,expected_revision=rev,**args)
+                elif cmd.action=="RESTORE":
+                    need(v.get("attest") is True);r=self.domain.restore(repo,contract_id=rid,expected_revision=rev,**args)
+                else:raise FormError("Неподдерживаемое действие договора.")
+                return r.owner_projection()
+        except self.domain.Conflict:raise RegistryConflict() from None
+        except (ValueError,LookupError,PermissionError) as e:raise FormError("Проверьте значения и допустимость фазы договора.") from None
+        except Exception:raise RuntimeError("registry unavailable") from None
+
+def compose_postgres_owner_registry(*,binding,principal,session_factory,ta_service,command_model,
+                                    clock,conflict_errors=(),awm_domain=None,awm_repository=None,
+                                    handoff_module=None,writer_principal=None,after_contract_commit=None):
+    """Production-shaped composition for an explicitly admitted server.
+    The caller supplies an authenticated principal, scoped PG session factory
+    and exact reviewed domain modules. No connection string/credential lookup,
+    import-path guessing, network, migration or route mounting here. No DB
+    connection occurs while constructing this object.
+    """
+    from contextlib import contextmanager
+    if binding.organization_id=="arvectum":
+        need(all(x is not None for x in (awm_domain,awm_repository,handoff_module,writer_principal)))
+        need(writer_principal.organization_id==binding.organization_id and writer_principal.role=="awm_contract_writer" and bool(writer_principal.actor_id))
+        create=handoff_module.psycopg_domain_adapter(awm_domain,awm_repository)
+        def prepare(session,handoff_event_id,at):
+            return handoff_module.consume_prepare(session,writer_principal,handoff_event_id,create,clock=at)
+        @contextmanager
+        def repo_context():
+            with session_factory() as session:
+                with session.begin():
+                    connection=session.connection()
+                    need(connection.dialect.name=="postgresql" and connection.dialect.driver=="psycopg","Требуется согласованное подключение PostgreSQL.")
+                    driver=connection.connection.driver_connection
+                    from psycopg.pq import TransactionStatus
+                    # SQLAlchemy's logical begin may leave a fresh psycopg
+                    # connection IDLE until its first statement. Start the
+                    # existing caller transaction with a constant, no domain
+                    # data SQL; the AWM repository owns all business SQL.
+                    if driver.info.transaction_status==TransactionStatus.IDLE:
+                        connection.exec_driver_sql("SELECT 1")
+                    need(driver.info.transaction_status==TransactionStatus.INTRANS)
+                    yield awm_repository(driver)
+        cp=LocalContractPort(binding,repo_context,awm_domain,clock)
+    else:
+        need(all(x is None for x in (awm_domain,awm_repository,handoff_module,writer_principal,after_contract_commit)))
+        prepare=None;cp=None
+    tp=LocalTenderPort(binding,principal,session_factory,ta_service,command_model,clock,conflict_errors,prepare)
+    return OwnerRegistryBridge(binding,tp,cp,after_contract_commit)
