@@ -138,12 +138,14 @@ def read_owner_body(config,now):
                            roadmap_tasks=roadmap,roadmap_unavailable=roadmap_unavailable,now=now).encode("utf-8")
 
 
-def handler_for(config):
+def handler_for(config,registry_service=None):
     """Authenticate exact private proxy identity before any source access."""
+    # Optional explicit embedding boundary only. CLI cannot configure a writer.
+    registry_secret=os.urandom(32) if registry_service is not None else None
     class Owner(BaseHTTPRequestHandler):
         server_version="AMC";sys_version=""
         def log_message(self,*args):pass
-        def reply(self,code,body=b"",kind="text/plain; charset=utf-8"):
+        def reply(self,code,body=b"",kind="text/plain; charset=utf-8",*,registry=False,redirect=False):
             self.send_response(code)
             self.send_header("Content-Type",kind)
             if self.command!="HEAD":self.send_header("Content-Length",str(len(body)))
@@ -151,21 +153,63 @@ def handler_for(config):
             self.send_header("X-Content-Type-Options","nosniff")
             self.send_header("X-Frame-Options","DENY")
             self.send_header("Referrer-Policy","no-referrer")
-            self.send_header("Content-Security-Policy",_CSP)
+            self.send_header("Content-Security-Policy",_CSP.replace("form-action 'none'","form-action 'self'") if registry else _CSP)
+            if redirect:self.send_header("Location","/registry")
             self.end_headers()
             if self.command!="HEAD":self.wfile.write(body)
         def do_GET(self):
             if not authorized(self.headers,config):return self.reply(403,b"Owner access required")
+            if self.path=="/registry" and registry_service is not None:
+                if self.command=="HEAD":return self.reply(200,b"",kind="text/html; charset=utf-8",registry=True)
+                from tools.company_mc_owner_registry import render_registry
+                try:
+                    body=render_registry(registry_service.snapshot(),registry_secret,datetime.now(timezone.utc)).encode("utf-8")
+                    return self.reply(200,body,"text/html; charset=utf-8",registry=True)
+                except (OSError,ValueError,KeyError,TypeError,AttributeError,RuntimeError,OverflowError):
+                    return self.reply(503,b"Registry unavailable")
             if self.path!="/":return self.reply(404,b"Not found")
             if self.command=="HEAD":return self.reply(200,b"",kind="text/html; charset=utf-8")
             try:
                 body=read_owner_body(config,datetime.now(timezone.utc))
+                if registry_service is not None:
+                    marker=b'<main>'
+                    req(body.count(marker)==1)
+                    body=body.replace(marker,marker+b'<p class="amc-facts"><a href="/registry">'+ "Мои заявки и договоры".encode()+b'</a></p>',1)
                 self.reply(200,body,"text/html; charset=utf-8")
             except (OSError,ValueError,KeyError,TypeError,AttributeError,RuntimeError,OverflowError):
                 self.reply(503,b"Owner data unavailable")
         do_HEAD=do_GET
-        def do_POST(self):self.reply(405,b"Read only")
-        do_PUT=do_DELETE=do_PATCH=do_POST
+        def do_POST(self):
+            if registry_service is None:return self.reply(405,b"Read only")
+            if not authorized(self.headers,config):return self.reply(403,b"Owner access required")
+            if self.path!="/registry":return self.reply(405,b"Read only")
+            # Browser-origin and CSRF checks before any mutation/service call.
+            if self.headers.get_all("Origin",[])!=["https://"+config["host"]]:return self.reply(403,b"Origin required")
+            if self.headers.get_all("Transfer-Encoding",[]):return self.reply(400,b"Invalid request")
+            ct=self.headers.get_all("Content-Type",[])
+            lengths=self.headers.get_all("Content-Length",[])
+            from tools.company_mc_owner_registry import parse_command,MAX_BODY,FormError,RegistryConflict,RegistryResult
+            if len(ct)!=1 or ct[0].split(";")[0]!="application/x-www-form-urlencoded" or len(lengths)!=1 or not re.fullmatch(r"[0-9]{1,6}",lengths[0]):
+                return self.reply(400,b"Invalid form")
+            length=int(lengths[0])
+            if not 0<length<=MAX_BODY:return self.reply(413,b"Form too large")
+            try:
+                self.connection.settimeout(5)
+                body=self.rfile.read(length)
+                req(len(body)==length)
+                result=registry_service.execute(parse_command(body,registry_secret,config["owner_login_sha256"],datetime.now(timezone.utc)))
+                req(type(result) is RegistryResult and result.revision>0)
+                return self.reply(303,b"",registry=True,redirect=True)
+            except FormError as e:
+                from html import escape
+                h=('<!doctype html><meta charset="utf-8"><h1>Не удалось сохранить</h1><p>'+escape(str(e))+'</p><a href="/registry">Открыть свежую форму</a>').encode()
+                return self.reply(400,h,"text/html; charset=utf-8",registry=True)
+            except RegistryConflict:
+                return self.reply(409,"Карточка изменилась. Откройте свежую форму.".encode())
+            except (OSError,ValueError,RuntimeError,TypeError,KeyError,AttributeError,OverflowError):
+                return self.reply(503,b"Registry unavailable")
+        def do_PUT(self):self.reply(405,b"Read only")
+        do_DELETE=do_PATCH=do_PUT
     return Owner
 
 
