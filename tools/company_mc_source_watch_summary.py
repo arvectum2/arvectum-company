@@ -120,6 +120,10 @@ def _observation(row, heads):
 
 def sanitize_source_watch_summary(report, report_sha256, assessed_at=None):
     """Return the exact PR92 display fields; no raw source rows or labels."""
+    return _sanitize(report, report_sha256, assessed_at)
+
+
+def _sanitize(report, report_sha256, assessed_at, *, nrefs=35):
     _require(isinstance(report, dict) and set(report) == _BASE,
              "invalid source watch envelope")
     _require(report["schema"] == _SCHEMA and report["status"] == "derived_candidate_review_only"
@@ -167,10 +171,10 @@ def sanitize_source_watch_summary(report, report_sha256, assessed_at=None):
         signal = _signal(states)
         _require(signal == p["review_signal"], "project review signal mismatch")
         counts[signal] += 1
-    _require(len(labels) == 22 and refs == 35 and delegated == 5 and len(repos) == 20
+    _require(len(labels) == 22 and refs == nrefs and delegated == 5 and len(repos) == 20
              and len(delegated_paths) == 5 and len(independent) == 14
              and set(heads) == independent, "fixed source coverage mismatch")
-    expected = {"projects":22, "source_refs":35, "baseline_repos":20, "additional_refs":30,
+    expected = {"projects":22, "source_refs":nrefs, "baseline_repos":20, "additional_refs":nrefs-5,
                 "additional_repos_scanned":14, "os_collector_exact_refs_not_refetched":5, "repos":14}
     _require(all(_count(coverage[k]) and coverage[k] == v for k,v in expected.items())
              and coverage["os_collector_registry_sha256"] == OS_COLLECTOR_REGISTRY_SHA
@@ -191,6 +195,6 @@ def sanitize_source_watch_summary(report, report_sha256, assessed_at=None):
     return {"schema":"company.mc.existing-source-watch-summary/1", "source_schema":_SCHEMA,
             "scanned_at":report["scanned_at"], "assessed_at":assessed_at, "source_as_of":report["source_as_of"],
             "report_sha256":report_sha256, "source_sha256":report["source_sha256"], "source_blob":report["source_blob"],
-            "coverage":{"projects":22, "source_refs":35, "os_exact_paths_delegated":5,
+            "coverage":{"projects":22, "source_refs":nrefs, "os_exact_paths_delegated":5,
                         "review_signals":{k:counts[k] for k in _SIGNALS}},
             **{k:False for k in _FLAGS}, "business_stage_updated":False, "actual_acceptance_verified":False}

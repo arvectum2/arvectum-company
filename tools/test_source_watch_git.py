@@ -5,7 +5,7 @@ import subprocess
 import unittest
 from unittest.mock import patch
 
-from source_watch_git import GitPublicEvidence, GitUnavailable
+from source_watch_git import GitPublicEvidence, GitUnavailable, _diff_rows
 
 A = "a"*40
 B = "b"*40
@@ -36,13 +36,70 @@ class GitEvidenceTests(unittest.TestCase):
             self.assertEqual(self.reader.fetch(self.compare)["status"],"ahead")
         self.assertEqual(self.api_calls,[])
 
+    def test_large_native_diff_returns_only_approved_paths_and_rename_endpoints(self):
+        self.reader.heads['arvectum-company'] = B
+        tracked = b"docs/roadmap/ROADMAP.md"
+        raw = b"".join(b"A\0path-%d\0" % i for i in range(310))
+        raw += b"R100\0" + tracked + b"\0renamed.md\0"
+        def git(*args, **kwargs):
+            stdout = ({"remote": b"https://github.com/arvectum2/arvectum-company.git\n",
+                       "rev-parse": B.encode()+b"\n", "rev-list": b"2\n",
+                       "diff": raw}.get(args[0] if args[0] != "-C" else args[2], b""))
+            return subprocess.CompletedProcess([], 0, stdout, b"")
+        with patch.object(self.reader, "_git", side_effect=git):
+            result = self.reader.fetch(self.compare)
+        self.assertEqual(result["compared_paths"], [tracked.decode()])
+        self.assertEqual(result["files"], [{"filename": "renamed.md", "previous_filename": tracked.decode(), "status": "renamed"}])
+        self.assertEqual(self.api_calls, [])
+
+    def test_malformed_native_diff_never_yields_a_complete_scope(self):
+        for raw in (b"A\0path", b"R100\0path\0", b"A\0\0", b"?\0path\0", b"M\0\xff\0"):
+            with self.subTest(raw=raw), self.assertRaisesRegex(GitUnavailable, "git_malformed_diff"):
+                list(_diff_rows(raw))
+
     def test_git_failure_uses_only_original_api_read(self):
         with patch.object(self.reader,"_git",side_effect=GitUnavailable("transport")):
             self.assertEqual(self.reader.fetch(self.head)["commit"]["sha"],B)
-        self.reader.heads['arvectum-company']=B
+        self.assertEqual(self.reader.heads['arvectum-company'], B)
         with patch.object(self.reader,"_compare",side_effect=GitUnavailable("transport")):
             self.assertEqual(self.reader.fetch(self.compare)["status"],"identical")
         self.assertEqual(self.api_calls,[self.head,self.compare])
+
+    def test_failed_head_poll_cannot_reuse_previous_pin(self):
+        self.reader.heads["arvectum-company"] = B
+        for invalid in (None, [], {"commit": []}, {"commit": {"sha": "not-an-oid"}}):
+            with self.subTest(invalid=invalid):
+                self.reader.heads["arvectum-company"] = B
+                self.reader.fallback = lambda _: invalid
+                with patch.object(self.reader, "_git", side_effect=GitUnavailable("transport")):
+                    with self.assertRaisesRegex(GitUnavailable, "missing_main_commit"):
+                        self.reader.fetch(self.head)
+                self.assertNotIn("arvectum-company", self.reader.heads)
+                with self.assertRaisesRegex(ValueError, "unverified comparison request"):
+                    self.reader.fetch(self.compare)
+
+    def test_watcher_finishes_with_valid_rest_head_then_rest_compare(self):
+        from owner_status_watch import collect_evidence, SourceUnavailable
+        self.reader.unavailable = SourceUnavailable
+        source = baseline()
+        source["as_of"] = "2026-12-27"
+        source["project_details"]["one"]["stage"] = "unknown"
+        source["project_details"]["one"]["source_refs"][0]["path"] = "docs/roadmap/STRATEGIC-ROADMAP.md"
+        reader = GitPublicEvidence(self.reader.root, source, self.reader.fallback, unavailable=SourceUnavailable)
+        with patch.object(reader, "_git", side_effect=GitUnavailable("transport")):
+            result = collect_evidence(source, reader.fetch)
+        self.assertEqual(self.api_calls,[self.head,self.compare])
+        self.assertEqual(result["projects"][0]["observations"][0]["state"], "unrelated_repo_activity")
+
+    def test_rest_cannot_claim_native_scope(self):
+        self.reader.heads["arvectum-company"] = B
+        self.reader.fallback = lambda _: {
+            "status": "ahead", "files": [],
+            "compared_paths": ["docs/roadmap/ROADMAP.md"],
+        }
+        with patch.object(self.reader, "_compare", side_effect=GitUnavailable("transport")):
+            with self.assertRaisesRegex(GitUnavailable, "unexpected_rest_scope_proof"):
+                self.reader.fetch(self.compare)
 
     def test_private_repository_does_not_consume_rest_quota(self):
         from owner_status_watch import SourceUnavailable

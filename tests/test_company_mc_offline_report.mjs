@@ -76,7 +76,7 @@ test("unreadable, malformed and unbound inputs fail without partial stdout",()=>
  }
 });
 
-test("optional current refresh binds exact prior rows and keeps source scopes separate",()=>{
+function refreshFixture(){
  const v=fixture(),known="known-id",label="Observed source",pin="c".repeat(40),remotePin="d".repeat(40);
  const counts={native_boards_observed:1,open:2,checked_unverified:3,unknown_duplicate_id:0,
   unparsed_marker_rows:1,strict_parser_pass:1,strict_parser_hold:0,roadmap_sources_observed:0};
@@ -112,8 +112,13 @@ test("optional current refresh binds exact prior rows and keeps source scopes se
     verification_method:"same_exact_commit_as_prior_accepted_supplement",counts:sc}]},
   isolated:{refresh_performed:false,current_observations:null,reason:"isolated_noncanonical_source_not_reexamined"},
   complete_company_coverage:false,actual_acceptance_verified:false,live_monitoring:false,base_projection_modified:false};
- const baseline=renderOfflineReport(v);assert.doesNotMatch(baseline,/data-current-primary=/);
- v.current_refresh=refresh;const before=structuredClone(v),html=renderOfflineReport(v);
+ return {...v,current_refresh:refresh};
+}
+test("optional current refresh binds exact prior rows and keeps source scopes separate",()=>{
+ const v=refreshFixture(),known="known-id",{current_refresh,...legacy}=v;
+ const baseline=renderOfflineReport(legacy);assert.doesNotMatch(baseline,/data-current-primary=/);
+ const before=structuredClone(v),html=renderOfflineReport(v);
+ assert.doesNotMatch(html,/data-refresh-age=/);
  assert.deepEqual(v,before);
  assert.equal((html.match(/data-current-primary="known"/g)||[]).length,1);
  assert.equal((html.match(/data-current-primary="unknown"/g)||[]).length,1);
@@ -362,4 +367,48 @@ test("supplied existing source-watch summary is separate and null signals remain
  ]){
   const bad=structuredClone(v);mutate(bad.source_watch_summary);assert.throws(()=>renderOfflineReport(bad));
  }
+});
+
+
+test("refresh age uses each receipt independently and keeps unknown distinct",()=>{
+ const v=refreshFixture(), assessment={assessed_at:"2026-01-02T11:00:00.000Z",max_age_seconds:3600};
+ v.current_refresh_age=assessment;
+ v.current_refresh.primary.rows[0].observed_utc="2026-01-02T09:59:59.999Z";
+ const before=structuredClone(v),html=renderOfflineReport(v);
+ assert.deepEqual(v,before);
+ assert.equal(renderOfflineReport(v),html);
+ assert.match(html,/Основные источники: в пределах порога 0, устарело 1, неизвестно 1/);
+ assert.match(html,/Дополнительные \(по прежним публичным источникам\): в пределах порога 1, устарело 0, неизвестно 0/);
+ assert.match(html,/data-current-primary="known"(?:(?!<\/section>).)*data-refresh-age="stale"/);
+ assert.match(html,/data-current-primary="unknown"(?:(?!<\/section>).)*data-refresh-age="unknown"/);
+ assert.match(html,/data-current-supplement="known"(?:(?!<\/div>).)*data-refresh-age="within_threshold"/);
+ assert.match(html,/Открытые маркеры<\/dt><dd class="">2<\/dd>/);
+ assert.match(html,/Отметки без приёмки<\/dt><dd class="">3<\/dd>/);
+ assert.match(html,/Открытые маркеры<\/dt><dd class="">4<\/dd>/);
+});
+
+test("missing supplemental receipt stays unknown, not stale or zero",()=>{
+ const v=refreshFixture();
+ const extra=v.current_refresh.supplemental;
+ extra.rows=[];
+ extra.observed_projects=0;
+ extra.counts=Object.fromEntries(Object.keys(extra.counts).map(k=>[k,null]));
+ v.current_refresh_age={assessed_at:"2026-01-03T01:00:00.000Z",max_age_seconds:0};
+ const html=renderOfflineReport(v);
+ assert.match(html,/Дополнительные \(по прежним публичным источникам\): в пределах порога 0, устарело 0, неизвестно 1/);
+ assert.match(html,/data-current-supplement="unknown"[^<]*>[^<]*<\/p><p data-refresh-age="unknown"/);
+});
+
+test("malformed or pre-observation refresh age input fails closed at CLI",()=>{
+ const good={assessed_at:"2026-01-02T11:00:00.000Z",max_age_seconds:3600};
+ for(const assessment of [null,[],{}, {...good,assessed_at:"2026-01-02T10:59:59.999Z"},
+  {...good,assessed_at:"2026-02-30T11:00:00.000Z"}, {...good,assessed_at:"2026-01-02T11:00:00+00:00"},
+  {...good,max_age_seconds:-1}, {...good,max_age_seconds:1.5}, {...good,max_age_seconds:"3600"},
+  {...good,max_age_seconds:Number.MAX_SAFE_INTEGER}, {...good,automatic_approval:true}]){
+  const v={...refreshFixture(),current_refresh_age:assessment};
+  const cap=capture(JSON.stringify(v));
+  assert.equal(runCli(["input.json"],cap.io),1);
+  assert.deepEqual(cap.out,[]);
+ }
+ assert.throws(()=>renderOfflineReport({...fixture(),current_refresh_age:good}),/refresh age requires a refresh/);
 });

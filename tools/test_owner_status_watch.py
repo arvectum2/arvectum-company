@@ -7,6 +7,7 @@ import stat
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 from owner_status_watch import (
     BASELINE_PATH, BASELINE_SHA256, SourceUnavailable, collect_evidence,
     git_blob_sha256, github_public_json, load_baseline, render_review, safe_save, transient_read_errors,
@@ -113,6 +114,53 @@ class SourceWatchTests(unittest.TestCase):
         self.assertEqual(states,["os_collector_owned_unverified_here", "tracked_path_changed"])
         self.assertEqual(result["projects"][0]["review_signal"], "changed_source_review_required")
         self.assertEqual(len(called), 2)
+
+    def test_large_native_scoped_compare_keeps_same_classification(self):
+        def fetch(route):
+            response = fake_api(route)
+            if "/client/compare/" in route:
+                return dict(response, compared_paths=["ROADMAP.md"])
+            if "/other/compare/" in route:
+                return dict(response, files=[], compared_paths=["ROADMAP.md"])
+            return response
+        report = collect_evidence(sample(), fetch)
+        observations = {row["project"]:row["observations"][0] for row in report["projects"]}
+        self.assertEqual(observations["Client"]["state"], "tracked_path_changed")
+        self.assertEqual(observations["Other"]["state"], "unrelated_repo_activity")
+
+    def test_incomplete_or_misbound_scope_stays_unknown(self):
+        cases = [(None, []), (["README.md"], []), (["ROADMAP.md", "ROADMAP.md"], []),
+                 (["ROADMAP.md"], [{"filename":"unrelated.md", "status":"modified"}])]
+        for scope, files in cases:
+            def fetch(route):
+                response = fake_api(route)
+                if "/other/compare/" in route:
+                    return dict(response, files=files, compared_paths=scope)
+                return response
+            with self.subTest(scope=scope, files=files):
+                report = collect_evidence(sample(), fetch)
+                observation = next(p for p in report["projects"] if p["project"] == "Other")["observations"][0]
+                self.assertEqual(observation["state"], "unknown")
+                self.assertEqual(observation["reason"], "incomplete_tracked_path_comparison")
+
+    def test_api_capped_diff_still_unknown(self):
+        def fetch(route):
+            response = fake_api(route)
+            if "/other/compare/" in route:
+                return dict(response, files=[{"filename":f"path-{i}","status":"added"} for i in range(300)])
+            return response
+        report = collect_evidence(sample(), fetch)
+        observation = next(p for p in report["projects"] if p["project"] == "Other")["observations"][0]
+        self.assertEqual(observation["reason"], "incomplete_file_comparison")
+
+    def test_anonymous_rest_rejects_native_scope_key(self):
+        response = MagicMock()
+        response.__enter__.return_value.read.return_value = (
+            b'{"status":"ahead","files":[],"compared_paths":["ROADMAP.md"]}')
+        with patch("urllib.request.build_opener") as opener:
+            opener.return_value.open.return_value = response
+            with self.assertRaisesRegex(SourceUnavailable, "unexpected_rest_scope_proof"):
+                github_public_json(f"/repos/arvectum2/client/compare/{A}...{B}")
 
     def test_exact_company_baseline(self):
         source = load_baseline(HERE / BASELINE_PATH)

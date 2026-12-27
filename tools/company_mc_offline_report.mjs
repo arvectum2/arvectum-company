@@ -62,8 +62,19 @@ export function renderOfflineReport(input){
  const dt=(label,n)=>`<div><dt>${esc(label)}</dt><dd class="${n===null?"muted":""}">${esc(val(n))}</dd></div>`;
  // This is a separate point-in-time observation of only the prior pinned paths.
  // It does not replace the historical local or supplemental counts.
- const refresh=input.current_refresh;
+ const refresh=input.current_refresh,assessment=input.current_refresh_age;
+ required(assessment===undefined||refresh!==undefined,"refresh age requires a refresh");
  const currentPrimary=new Map(),currentSupplement=new Map(),unrefreshed=new Map();
+ const ageState=r=>!r?"unknown":
+  Date.parse(assessment.assessed_at)-Date.parse(r.observed_utc)>assessment.max_age_seconds*1000?
+   "stale":"within_threshold";
+ const ageLabel=r=>{
+  if(assessment===undefined)return "";
+  const state=ageState(r);
+  const label={stale:"Наблюдение устарело",within_threshold:"Возраст наблюдения в пределах порога",
+               unknown:"Возраст неизвестен: наблюдение отсутствует"}[state];
+  return `<p data-refresh-age="${state}">${label}.</p>`;
+ };
  let refreshSummary="";
  if(refresh!==undefined){
   const iso=x=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(x)&&!Number.isNaN(Date.parse(x))&&new Date(x).toISOString()===x;
@@ -81,6 +92,10 @@ export function renderOfflineReport(input){
    return c;
   };
   required(refresh&&refresh.schema==="company.mc.current-refresh/1"&&digest(input.base_inventory_sha256)&&refresh.base_inventory_sha256===input.base_inventory_sha256&&digest(refresh.primary_refresh_report_sha256)&&digest(refresh.supplemental_refresh_report_sha256)&&refresh.scope==="confirmed_current_remote_revision_for_prior_exact_board_paths_only; no new path discovery; historical local and supplemental reports unchanged"&&date(refresh.date)&&iso(refresh.as_of)&&refresh.as_of.slice(0,10)===refresh.date&&refresh.date>=input.as_of&&refresh.date>=input.supplement_as_of&&refresh.complete_company_coverage===false&&refresh.actual_acceptance_verified===false&&refresh.live_monitoring===false&&refresh.base_projection_modified===false,"invalid refresh binding or qualification");
+  if(assessment!==undefined)
+   required(exactKeys(assessment,["assessed_at","max_age_seconds"])&&iso(assessment.assessed_at)&&
+    assessment.assessed_at>=refresh.as_of&&count(assessment.max_age_seconds)&&
+    assessment.max_age_seconds<=Math.floor(Number.MAX_SAFE_INTEGER/1000),"invalid refresh age assessment");
   const a=refresh.primary,b=refresh.supplemental;
   required(a&&b&&Array.isArray(a.rows)&&Array.isArray(a.unrefreshed_rows)&&Array.isArray(b.rows)&&a.observed_projects===a.rows.length&&a.unrefreshed_projects===a.unrefreshed_rows.length&&b.observed_projects===b.rows.length&&a.rows.length+a.unrefreshed_rows.length===p.cards.length,"refresh coverage mismatch");
   for(const r of a.rows){
@@ -101,22 +116,34 @@ export function renderOfflineReport(input){
    currentSupplement.set(r.project_id,r);
   }
   required(stable(a.counts)===stable(sumRows(a.rows,pk))&&stable(b.counts)===stable(sumRows(b.rows,sk))&&refresh.isolated?.refresh_performed===false&&refresh.isolated.current_observations===null&&refresh.isolated.reason==="isolated_noncanonical_source_not_reexamined","refresh totals or isolated qualification mismatch");
-  refreshSummary=`<section class="refresh-summary" aria-label="Повторное наблюдение известных источников"><h3>Повторное наблюдение remote main · ${esc(refresh.as_of)} UTC</h3><p><strong>${a.observed_projects} из ${p.cards.length} проектов</strong> — проверены прежние точные пути; ${a.unrefreshed_projects} проектов — текущее основное наблюдение неизвестно. Известные доски: ${val(a.counts.native_boards)}; открытые маркеры: ${val(a.counts.open)}; отметки без приёмки: ${val(a.counts.checked_unverified)}; дубли ID: ${val(a.counts.unknown_duplicate_id)}; неразобранные строки: ${val(a.counts.unparsed_marker_rows)}.</p><p><strong>Отдельно дополнительные remote main:</strong> ${b.observed_projects} проектов; ${val(b.counts.native_boards)} прежних досок; ${val(b.counts.open_markers)} открытых маркеров. Не канонический локальный источник не перепроверен. Эти показатели не добавляются к исторической базе.</p><small>Это observation в указанный момент, не непрерывный мониторинг и не полное покрытие проекта. Primary report SHA-256: <code>${esc(refresh.primary_refresh_report_sha256)}</code>; supplemental report SHA-256: <code>${esc(refresh.supplemental_refresh_report_sha256)}</code>.</small></section>`;
+  let ageSummary="";
+  if(assessment!==undefined){
+   const tally=rows=>{
+    const states={within_threshold:0,stale:0,unknown:0};
+    for(const row of rows)states[ageState(row)]++;
+    return `в пределах порога ${states.within_threshold}, устарело ${states.stale}, неизвестно ${states.unknown}`;
+   };
+   const primary=p.cards.map(c=>currentPrimary.get(c.project_id));
+   const supplemental=s.projection.cards.filter(c=>c.supplements.some(r=>r.source_scope===remoteKey))
+    .map(c=>currentSupplement.get(c.project_id));
+   ageSummary=`<div aria-label="Возраст наблюдений"><p>Возраст на ${esc(assessment.assessed_at)} UTC; порог ${assessment.max_age_seconds} с. Основные источники: ${tally(primary)}. Дополнительные (по прежним публичным источникам): ${tally(supplemental)}.</p><p>Оценка по переданным датам. Устаревшие количества остаются наблюдениями на свою дату; порог не подтверждает полноту, текущий статус задач или приёмку.</p></div>`;
+  }
+  refreshSummary=`<section class="refresh-summary" aria-label="Повторное наблюдение известных источников"><h3>Повторное наблюдение remote main · ${esc(refresh.as_of)} UTC</h3><p><strong>${a.observed_projects} из ${p.cards.length} проектов</strong> — проверены прежние точные пути; ${a.unrefreshed_projects} проектов — текущее основное наблюдение неизвестно. Известные доски: ${val(a.counts.native_boards)}; открытые маркеры: ${val(a.counts.open)}; отметки без приёмки: ${val(a.counts.checked_unverified)}; дубли ID: ${val(a.counts.unknown_duplicate_id)}; неразобранные строки: ${val(a.counts.unparsed_marker_rows)}.</p><p><strong>Отдельно дополнительные remote main:</strong> ${b.observed_projects} проектов; ${val(b.counts.native_boards)} прежних досок; ${val(b.counts.open_markers)} открытых маркеров. Не канонический локальный источник не перепроверен. Эти показатели не добавляются к исторической базе.</p>${ageSummary}<small>Это observation в указанный момент, не непрерывный мониторинг и не полное покрытие проекта. Primary report SHA-256: <code>${esc(refresh.primary_refresh_report_sha256)}</code>; supplemental report SHA-256: <code>${esc(refresh.supplemental_refresh_report_sha256)}</code>.</small></section>`;
  }
  const currentBlock=c=>{
   if(refresh===undefined)return "";
   const r=currentPrimary.get(c.project_id);
   if(!r){const why=unrefreshed.get(c.project_id).reason==="prior_exact_pins_unavailable_remote"?"Прежние точные исходники недоступны удалённо.":"За пределами проверенного основного охвата.";
-   return `<section class="current unknown" data-current-primary="unknown"><h4>Основное remote main: неизвестно</h4><p>${esc(why)} Текущий коммит и текущие количества не подтверждены.</p></section>`;}
+   return `<section class="current unknown" data-current-primary="unknown"><h4>Основное remote main: неизвестно</h4><p>${esc(why)} Текущий коммит и текущие количества не подтверждены.</p>${ageLabel(r)}</section>`;}
   const method=r.current_commit===r.base_commit?"та же ревизия":"прежние точные файлы совпали по содержанию";
-  return `<section class="current observed" data-current-primary="known"><h4>Основное remote main: наблюдалось</h4><p>UTC ${esc(r.observed_utc)} · коммит <code title="${esc(r.current_commit)}">${esc(r.current_commit.slice(0,12))}</code> · ${esc(method)}</p><dl>${dt("Прежние доски",r.counts.native_boards)}${dt("Открытые маркеры",r.counts.open)}${dt("Отметки без приёмки",r.counts.checked_unverified)}${dt("Дубли ID",r.counts.unknown_duplicate_id)}${dt("Неразобранные строки",r.counts.unparsed_marker_rows)}</dl><small>Охват частичный; приёмка не установлена.</small></section>`;
+  return `<section class="current observed" data-current-primary="known"><h4>Основное remote main: наблюдалось</h4><p>UTC ${esc(r.observed_utc)} · коммит <code title="${esc(r.current_commit)}">${esc(r.current_commit.slice(0,12))}</code> · ${esc(method)}</p>${ageLabel(r)}<dl>${dt("Прежние доски",r.counts.native_boards)}${dt("Открытые маркеры",r.counts.open)}${dt("Отметки без приёмки",r.counts.checked_unverified)}${dt("Дубли ID",r.counts.unknown_duplicate_id)}${dt("Неразобранные строки",r.counts.unparsed_marker_rows)}</dl><small>Охват частичный; приёмка не установлена.</small></section>`;
  };
  const supplementCurrent=(c,a)=>{
   if(refresh===undefined)return "";
   if(a.source_scope===isolatedKey)return '<p class="muted" data-current-supplement="unknown">Изолированный неканонический источник не перепроверен.</p>';
   const r=currentSupplement.get(c.project_id);
-  if(!r)return '<p class="muted" data-current-supplement="unknown">Дополнительное текущее наблюдение неизвестно.</p>';
-  return `<div class="supp-current" data-current-supplement="known"><h4>Дополнительное remote main: наблюдалось</h4><p>UTC ${esc(r.observed_utc)} · коммит <code title="${esc(r.current_commit)}">${esc(r.current_commit.slice(0,12))}</code> · та же ревизия.</p><dl>${dt("Прежние доски",r.counts.native_boards)}${dt("Открытые маркеры",r.counts.open_markers)}${dt("Отметки без приёмки",r.counts.checked_unverified)}${dt("Дубли ID",r.counts.unknown_duplicate_id)}${dt("Неразобранные строки",r.counts.unparsed_marker_rows)}</dl></div>`;
+  if(!r)return `<p class="muted" data-current-supplement="unknown">Дополнительное текущее наблюдение неизвестно.</p>${ageLabel(r)}`;
+  return `<div class="supp-current" data-current-supplement="known"><h4>Дополнительное remote main: наблюдалось</h4><p>UTC ${esc(r.observed_utc)} · коммит <code title="${esc(r.current_commit)}">${esc(r.current_commit.slice(0,12))}</code> · та же ревизия.</p>${ageLabel(r)}<dl>${dt("Прежние доски",r.counts.native_boards)}${dt("Открытые маркеры",r.counts.open_markers)}${dt("Отметки без приёмки",r.counts.checked_unverified)}${dt("Дубли ID",r.counts.unknown_duplicate_id)}${dt("Неразобранные строки",r.counts.unparsed_marker_rows)}</dl></div>`;
  };
  // A local-object receipt is not a current remote-main observation. Render the
  // supplied prior subset separately and never overwrite either existing layer.

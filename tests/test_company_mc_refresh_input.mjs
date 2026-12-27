@@ -40,7 +40,7 @@ function fixture() {
 }
 const seals=rows=>Object.fromEntries(["inventory","primary","supplemental"].map((k,i)=>[k,sha(bytes(rows[i]))]));
 function run(args, values) {
-  const out=[],err=[],reads=[],names=["prior.json","primary.json","extra.json","base.json"];
+  const out=[],err=[],reads=[],names=["prior.json","primary.json","extra.json","base.json","age.json"];
   const code=runCli(args,{read:p=>{
     assert.ok(names.includes(p));reads.push(p);return values[names.indexOf(p)];
   },write:s=>out.push(s),error:s=>err.push(s)});
@@ -149,6 +149,49 @@ test("bad fourth-file binding/render and extra args never emit partial HTML",()=
   }
   const bad=run(names,[...rows.map(bytes),Buffer.from("{")]);
   assert.equal(bad.code,1);assert.deepEqual(bad.out,[]);
-  const excess=run([...names,"unexpected"],[]);
+  const excess=run([...names,"age.json","unexpected"],[]);
   assert.equal(excess.code,2);assert.deepEqual(excess.reads,[]);assert.deepEqual(excess.out,[]);
+});
+
+
+test("fifth explicit age file replaces earlier assessment without modifying base",()=>{
+  const rows=fixture(),base=baseReport(rows),names=["prior.json","primary.json","extra.json","base.json"];
+  base.current_refresh_age={assessed_at:"2026-01-01T11:59:59.999Z",max_age_seconds:1};
+  const before=structuredClone(base),refresh=buildCurrentRefresh(...rows,seals(rows));
+  const inherited=run(names,[...rows,base].map(bytes));
+  assert.equal(inherited.code,1);
+  assert.deepEqual(inherited.out,[]);
+  const age={assessed_at:"2026-01-01T12:00:01.000Z",max_age_seconds:1};
+  const got=run([...names,"age.json"],[...rows,base,age].map(bytes));
+  assert.equal(got.code,0);
+  assert.deepEqual(got.err,[]);
+  assert.deepEqual(got.reads,[...names,"age.json"]);
+  assert.equal(got.out[0],renderOfflineReport({...base,current_refresh:refresh,current_refresh_age:age}));
+  assert.match(got.out[0],/data-refresh-age="within_threshold"/);
+  assert.doesNotMatch(got.out[0],/2026-01-01T11:59:59.999Z/);
+  assert.deepEqual(base,before);
+});
+
+test("age supplied in base is validated when no override is requested",()=>{
+  const rows=fixture(),base=baseReport(rows);
+  base.current_refresh_age={assessed_at:"2026-01-01T12:00:00.001Z",max_age_seconds:0};
+  const got=run(["prior.json","primary.json","extra.json","base.json"],[...rows,base].map(bytes));
+  assert.equal(got.code,0);
+  assert.match(got.out[0],/data-refresh-age="stale"/);
+});
+
+test("invalid or unreadable fifth file emits no partial HTML and never falls back",()=>{
+  const rows=fixture(),base=baseReport(rows),
+    names=["prior.json","primary.json","extra.json","base.json","age.json"];
+  base.current_refresh_age={assessed_at:"2026-01-01T12:00:00.000Z",max_age_seconds:1};
+  const ages=[null,[],{}, {assessed_at:"2026-01-01T11:59:59.999Z",max_age_seconds:1},
+    {assessed_at:"2026-01-01T12:00:00.000Z",max_age_seconds:-1},
+    {assessed_at:"2026-01-01T12:00:00.000Z",max_age_seconds:1,extra:true}];
+  for(const bad of [...ages.map(bytes),Buffer.from("{"),Buffer.from([0xff]),undefined]){
+    const got=run(names,[...rows.map(bytes),bytes(base),bad]);
+    assert.equal(got.code,1);
+    assert.deepEqual(got.out,[]);
+    assert.equal(got.err.length,1);
+    assert.deepEqual(got.reads,names);
+  }
 });

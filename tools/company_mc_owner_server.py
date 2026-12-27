@@ -1,0 +1,186 @@
+"""Standalone, loopback-only AMC owner service. No Tailscale changes or collectors."""
+from datetime import datetime,timezone
+from http.server import BaseHTTPRequestHandler,HTTPServer
+import argparse
+import hashlib,hmac,json,os,re,stat,sys
+from pathlib import Path
+
+from tools.company_mc_owner_home import render_amc_home, _awm_link
+
+_LIMIT=131072
+_CONFIG_KEYS={"schema","host","owner_login_sha256","listen_port","data_directory",
+             "project_sha256","awm_child_url"}
+_TENDER_KEYS={"dtr_receipt","sibur_shortlist","soap_scope","arvectum_manual","sionika_combined","dtr_active_export","dtr_shadow_status"}
+_CSP="default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+
+
+def req(ok):
+    if not ok:raise ValueError("unverified private AMC input")
+
+
+def _unique(pairs):
+    d={}
+    for k,v in pairs:
+        req(k not in d);d[k]=v
+    return d
+
+
+def _bad(_):raise ValueError("nonfinite private AMC input")
+
+
+def _digest(x):return type(x) is str and re.fullmatch("[0-9a-f]{64}",x) is not None
+
+
+def _state(s):
+    return (s.st_dev,s.st_ino,s.st_uid,s.st_mode,s.st_nlink,s.st_size,s.st_mtime_ns,s.st_ctime_ns)
+
+
+def read_fixed_bytes(directory,name,pin=None):
+    req(name in ("owner-amc-config.json","owner-amc-projects.json","owner-amc-tenders.json","owner-amc-project-watch.json","owner-amc-project-current.json","owner-amc-project-pilot-policy.json","owner-amc-roadmap-policy.json","owner-amc-roadmap-board.md","owner-amc-roadmap-ledger.json","owner-amc-roadmap-receipt.json","owner-amc-roadmap-projection.json"))
+    req(pin is None or _digest(pin))
+    p=Path(directory)
+    req(p.is_absolute() and p.resolve(strict=True)==p)
+    d=os.open(p,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    try:
+        ds=os.fstat(d);req(ds.st_uid==os.geteuid() and stat.S_IMODE(ds.st_mode)==0o700)
+        f=os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=d)
+        try:
+            s=os.fstat(f);req(stat.S_ISREG(s.st_mode) and s.st_uid==ds.st_uid and s.st_nlink==1
+                and stat.S_IMODE(s.st_mode)==0o600 and 0<s.st_size<=_LIMIT)
+            b=bytearray()
+            while len(b)<=_LIMIT:
+                q=os.read(f,_LIMIT+1-len(b))
+                if not q:break
+                b.extend(q)
+            req(len(b)==s.st_size and _state(s)==_state(os.fstat(f))
+                and _state(s)==_state(os.stat(name,dir_fd=d,follow_symlinks=False)))
+            req(pin is None or hashlib.sha256(b).hexdigest()==pin)
+        finally:os.close(f)
+    finally:os.close(d)
+    return bytes(b)
+
+
+def read_fixed(directory,name,pin=None):
+    return json.loads(read_fixed_bytes(directory,name,pin).decode("utf-8"),object_pairs_hook=_unique,parse_constant=_bad)
+
+
+def config_from(directory):
+    c=read_fixed(directory,"owner-amc-config.json")
+    req(type(c) is dict and _CONFIG_KEYS<=set(c)<=_CONFIG_KEYS|{"project_pilot_policy_sha256","project_roadmap_policy_sha256"} and c["schema"]=="company.mc.owner-server-config/1"
+        and _digest(c["owner_login_sha256"]) and _digest(c["project_sha256"]))
+    for key in ("project_pilot_policy_sha256","project_roadmap_policy_sha256"):
+        if key in c:req(_digest(c[key]))
+    req(type(c["host"]) is str and re.fullmatch(
+        r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.ts\.net:[0-9]{1,5}",c["host"]))
+    req(1<=int(c["host"].rsplit(":",1)[1])<=65535)
+    req(type(c["listen_port"]) is int and 1024<=c["listen_port"]<=65535)
+    req(type(c["data_directory"]) is str and Path(c["data_directory"]).is_absolute())
+    _awm_link(c["awm_child_url"])
+    req(c["awm_child_url"] is None or c["awm_child_url"]!="https://"+c["host"]+"/")
+    return c
+
+
+def authorized(headers,config):
+    v=headers.get_all("Tailscale-User-Login",[])
+    if headers.get_all("Host",[])!=[config["host"]] or len(v)!=1 or type(v[0]) is not str or not 0<len(v[0])<=512:
+        return False
+    try:return hmac.compare_digest(hashlib.sha256(v[0].encode("utf-8")).hexdigest(),config["owner_login_sha256"])
+    except UnicodeError:return False
+
+
+def read_owner_body(config,now):
+    directory=config["data_directory"]
+    p=read_fixed(directory,"owner-amc-projects.json",config["project_sha256"])
+    inputs=None
+    try:
+        t=read_fixed(directory,"owner-amc-tenders.json")
+        req(type(t) is dict and set(t)=={"schema","generated_at_utc","inputs"} and t["schema"]=="company.mc.owner-tender-inputs/1")
+        when=datetime.fromisoformat(t["generated_at_utc"])
+        req(type(t["generated_at_utc"]) is str and t["generated_at_utc"].endswith(("Z","+00:00")) and when<=now
+            and type(t["inputs"]) is dict and set(t["inputs"])<=_TENDER_KEYS)
+        inputs=t["inputs"]
+    except (OSError,ValueError,TypeError,KeyError,UnicodeError,OverflowError,RecursionError):
+        pass
+    pilot_status=None
+    if "project_pilot_policy_sha256" in config:
+        from tools.company_mc_owner_project_current import validate_current
+        pilot_status={"state":"UNAVAILABLE","source_prepared_at":None}
+        try:
+            policy=read_fixed(directory,"owner-amc-project-pilot-policy.json",config["project_pilot_policy_sha256"])
+            base_raw=read_fixed_bytes(directory,"owner-amc-projects.json",config["project_sha256"])
+            latest=read_fixed(directory,"owner-amc-project-current.json")
+            p,pilot_status=validate_current(latest,base_raw,config["project_sha256"],policy,now)
+        except (OSError,ValueError,TypeError,KeyError,UnicodeError,OverflowError,RecursionError,AttributeError):
+            pass
+    project_watch=None
+    from tools.company_mc_owner_project_watch import validate_watch,watcher_labels
+    try:
+        w=read_fixed(directory,"owner-amc-project-watch.json")
+        project_watch=validate_watch(w,watcher_labels(p),now)
+    except (OSError,ValueError,TypeError,KeyError,UnicodeError,OverflowError,RecursionError,AttributeError):
+        pass
+    roadmap=None;roadmap_unavailable="project_roadmap_policy_sha256" in config
+    if roadmap_unavailable:
+        from tools.company_mc_owner_roadmap_view import validate_policy
+        from tools.company_mc_owner_roadmap_tasks import validate_roadmap_tasks
+        try:
+            policy=validate_policy(read_fixed(directory,"owner-amc-roadmap-policy.json",config["project_roadmap_policy_sha256"]))
+            files=policy["files"]
+            board=read_fixed_bytes(directory,"owner-amc-roadmap-board.md",files["owner-amc-roadmap-board.md"])
+            ledger=read_fixed_bytes(directory,"owner-amc-roadmap-ledger.json",files["owner-amc-roadmap-ledger.json"])
+            receipt=read_fixed(directory,"owner-amc-roadmap-receipt.json",files["owner-amc-roadmap-receipt.json"])
+            value=read_fixed(directory,"owner-amc-roadmap-projection.json",files["owner-amc-roadmap-projection.json"])
+            roadmap=validate_roadmap_tasks(value,board,ledger,receipt,now)
+            roadmap_unavailable=False
+        except (OSError,ValueError,TypeError,KeyError,UnicodeError,OverflowError,RecursionError,AttributeError):
+            pass
+    return render_amc_home(p,config["awm_child_url"],tender_inputs=inputs,project_watch=project_watch,pilot_status=pilot_status,
+                           roadmap_tasks=roadmap,roadmap_unavailable=roadmap_unavailable,now=now).encode("utf-8")
+
+
+def handler_for(config):
+    """Authenticate exact private proxy identity before any source access."""
+    class Owner(BaseHTTPRequestHandler):
+        server_version="AMC";sys_version=""
+        def log_message(self,*args):pass
+        def reply(self,code,body=b"",kind="text/plain; charset=utf-8"):
+            self.send_response(code)
+            self.send_header("Content-Type",kind)
+            if self.command!="HEAD":self.send_header("Content-Length",str(len(body)))
+            self.send_header("Cache-Control","no-store")
+            self.send_header("X-Content-Type-Options","nosniff")
+            self.send_header("X-Frame-Options","DENY")
+            self.send_header("Referrer-Policy","no-referrer")
+            self.send_header("Content-Security-Policy",_CSP)
+            self.end_headers()
+            if self.command!="HEAD":self.wfile.write(body)
+        def do_GET(self):
+            if not authorized(self.headers,config):return self.reply(403,b"Owner access required")
+            if self.path!="/":return self.reply(404,b"Not found")
+            if self.command=="HEAD":return self.reply(200,b"",kind="text/html; charset=utf-8")
+            try:
+                body=read_owner_body(config,datetime.now(timezone.utc))
+                self.reply(200,body,"text/html; charset=utf-8")
+            except (OSError,ValueError,KeyError,TypeError,AttributeError,RuntimeError,OverflowError):
+                self.reply(503,b"Owner data unavailable")
+        do_HEAD=do_GET
+        def do_POST(self):self.reply(405,b"Read only")
+        do_PUT=do_DELETE=do_PATCH=do_POST
+    return Owner
+
+
+def main():
+    req(sys.version_info[:3]==(3,15,3))
+    args=argparse.ArgumentParser(description=__doc__)
+    args.add_argument("--config-dir",required=True,type=Path)
+    args.add_argument("--serve",action="store_true")
+    o=args.parse_args()
+    config=config_from(o.config_dir)
+    if not o.serve:
+        b=read_owner_body(config,datetime.now(timezone.utc))
+        print(json.dumps({"state":"OWNER_AMC_PREVIEW_VALIDATED","html_sha256":hashlib.sha256(b).hexdigest(),"bytes":len(b)}))
+        return
+    HTTPServer(("127.0.0.1",config["listen_port"]),handler_for(config)).serve_forever()
+
+
+if __name__=="__main__":main()

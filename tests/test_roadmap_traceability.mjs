@@ -18,7 +18,7 @@ const cases=[["valid",x=>{},false],
 ["false req",x=>x.requirements[0].state="verified",true]];
 for(const[n,f,b]of cases){const x=clone(ledger);f(x);assert.equal(Boolean(validate(x,ledger,spec,board).length),b,n);}
 assert.ok(validate(ledger,ledger,spec,board.replace('[ ] MC-T001','[x] MC-T001')).length);const nested=clone(ledger);nested.tasks.push({id:'MC-T999',milestone:'inventory',parent_task:'MC-T001',requirements:['MC-R001'],depends_on:[],description:'Nested criterion',state:'open',evidence:[]});
-const nestedBoard=board+'\n- [ ] MC-T999 nested\n';
+const nestedBoard=board+'\n- [ ] MC-T999 nested. Requirements: MC-R001. Dependencies: none.\n';
 assert.deepEqual(validate(nested,ledger,spec,nestedBoard),[],'valid nested task');
 const missing=clone(nested);missing.tasks.pop();assert.ok(validate(missing,nested,spec,board).some(x=>x.includes('MC-T999 lost')),'deleted child');
 const early=clone(nested);early.tasks[0].state='verified';early.tasks[0].evidence=[{ref:'fixture',criterion:'fixture',version:'v1',outcome:'pass'}];assert.ok(validate(early,nested,spec,nestedBoard.replace('[ ] MC-T001','[x] MC-T001')).some(x=>x.includes('open child')),'parent closure');
@@ -26,6 +26,45 @@ const cycle=clone(nested);cycle.tasks[0].parent_task='MC-T999';assert.ok(validat
 const moved=clone(nested);moved.tasks.at(-1).parent_task='MC-T002';assert.ok(validate(moved,nested,spec,nestedBoard).some(x=>x.includes('untracked scope/link change')),'silent reparent');
 const unlink=clone(ledger);unlink.tasks[0].requirements=['MC-R001'];assert.ok(validate(unlink,ledger,spec,board).some(x=>x.includes('untracked scope/link change')),'silent unlink');
 console.log('18 structural cases PASS');
+
+const boardLines=(id,rewrite)=>board.replace(new RegExp('(^- \\[ \\] '+id+'\\b[^\\r\\n]*$)','m'),rewrite);
+for(const [name,id,rewrite,error] of [
+ ["wrong requirement","MC-T010",s=>s.replace("MC-R001, MC-R011, MC-R014","MC-R001, MC-R011, MC-R013"),"requirements mismatch"],
+ ["missing dependency by explicit none","MC-T010",s=>s.replace("Dependencies: MC-T001.","Dependencies: none."),"dependencies mismatch"],
+ ["wrong dependency","MC-T010",s=>s.replace("Dependencies: MC-T001.","Dependencies: MC-T009."),"dependencies mismatch"],
+ ["duplicate requirement","MC-T010",s=>s.replace("MC-R001, MC-R011, MC-R014","MC-R001, MC-R011, MC-R011"),"requirements mismatch"],
+ ["duplicate dependency","MC-T010",s=>s.replace("Dependencies: MC-T001.","Dependencies: MC-T001, MC-T001."),"dependencies mismatch"],
+ ["absent dependency declaration","MC-T010",s=>s.replace(" Dependencies: MC-T001.",""),"malformed or missing"],
+ ["absent requirement declaration","MC-T010",s=>s.replace("Requirements: MC-R001, MC-R011, MC-R014. ",""),"malformed or missing"],
+ ["malformed dependency","MC-T010",s=>s.replace("Dependencies: MC-T001.","Dependencies: unknown."),"malformed or missing"],
+ ["ambiguous repeated field","MC-T010",s=>s.replace("Requirements:","Requirements: MC-R001. Requirements:"),"malformed or missing"],
+ ["whitespace near declaration","MC-T010",s=>s.replace("Requirements:","Dependencies : none. Requirements:"),"malformed or missing"],
+ ["NBSP near declaration","MC-T010",s=>s.replace("Requirements:","Dependencies\u00a0: none. Requirements:"),"malformed or missing"],
+ ["lowercase near declaration","MC-T010",s=>s.replace("Requirements:","dependencies: MC-T009. Requirements:"),"malformed or missing"],
+ ["invented prerequisite","MC-T001",s=>s.replace("Dependencies: none.","Dependencies: MC-T002."),"dependencies mismatch"],
+]){
+ const mutated=boardLines(id,rewrite);assert.notEqual(mutated,board,name);
+ assert.ok(validate(ledger,ledger,spec,mutated).some(x=>x.includes(id)&&x.includes(error)),name);
+}
+const reorderedLinks=boardLines("MC-T006",s=>s.replace("MC-R003, MC-R007, MC-R008","MC-R008, MC-R003, MC-R007").replace("MC-T003, MC-T004","MC-T004, MC-T003"));
+assert.notEqual(reorderedLinks,board);
+assert.deepEqual(validate(ledger,ledger,spec,reorderedLinks),[],"declared order is not semantics");
+assert.deepEqual(validate(ledger,ledger,spec,board.replace(/\n/g,"\r\n")),[],"CRLF task board");
+for(const token of ["MC-T010-extra","mc-t010"]){
+ const near=board.replace("- [ ] MC-T010 ","- [ ] "+token+" ");
+ assert.notEqual(near,board);
+ assert.ok(validate(ledger,ledger,spec,near).includes("task board mismatch"),"wrong task ID token");
+}
+const malformedExtra=board+"\n- [ ] MC-T010-extra duplicate. Requirements: MC-R001. Dependencies: none.\n";
+assert.ok(validate(ledger,ledger,spec,malformedExtra).includes("task board mismatch"),"extra near-anchor");
+const legitimateProse=boardLines("MC-T010",s=>s.replace("Requirements:","Mention pre-dependencies: notes and requirements without a colon. Requirements:"));
+assert.deepEqual(validate(ledger,ledger,spec,legitimateProse),[],"unrelated prose is not a declaration");
+const extraSpacing=board+"\n- [ ]  MC-T010-duplicate Requirements: MC-R001. Dependencies: none.\n";
+assert.ok(validate(ledger,ledger,spec,extraSpacing).includes("task board mismatch"),"near anchor with two spaces after checkbox");
+const validSpacing=board.replace("- [ ] MC-T010 ","- [ ]  MC-T010 ");
+assert.deepEqual(validate(ledger,ledger,spec,validSpacing),[],"valid Markdown spacing after checkbox");
+console.log("MC board link consistency: 17 negative and 4 compatibility cases PASS");
+
 
 // Synthetic portfolio inventory only. The original ledger test above remains unchanged.
 const H="a".repeat(40),B="b".repeat(40),D="c".repeat(64);

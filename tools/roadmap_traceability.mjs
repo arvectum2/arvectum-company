@@ -32,7 +32,22 @@ export function validate(cur,prior,spec,board){
  for(const [id,x] of t){const seen=new Set([id]);let p=x.parent_task;while(p!=null&&t.has(p)){if(seen.has(p)){bad(id+" parent cycle");break;}seen.add(p);p=t.get(p).parent_task;}}
  const done=new Set(),active=new Set();function visit(id){if(active.has(id)){bad(id+" dependency cycle");return;}if(done.has(id)||!t.has(id))return;active.add(id);for(const d of arr(t.get(id).depends_on))visit(d);active.delete(id);done.add(id);}for(const id of t.keys())visit(id);
  const ids=[...spec.matchAll(/^- (MC-R\d+)\b/gm)].map(m=>m[1]);if(ids.length!==r.size||new Set(ids).size!==ids.length||ids.some(i=>!r.has(i)))bad("spec/ledger mismatch");
- const rows=[...board.matchAll(/^- \[([ xX])\] (MC-T\d+)\b/gm)];if(rows.length!==t.size||new Set(rows.map(m=>m[2])).size!==rows.length||rows.some(m=>!t.has(m[2])||(m[1].toLowerCase()==="x")!==(t.get(m[2]).state==="verified")))bad("task board mismatch");
+ const rows=[...board.matchAll(/^- \[([ xX])\][ \t]+(MC-T\S*)([^\r\n]*)\r?$/gim)];
+ if(rows.length!==t.size||new Set(rows.map(m=>m[2])).size!==rows.length||rows.some(m=>!t.has(m[2])||(m[1].toLowerCase()==="x")!==(t.get(m[2]).state==="verified")))bad("task board mismatch");
+ // The MC board has explicit link declarations; missing/malformed is not none.
+ const sameLinks=(seen,expected)=>Array.isArray(expected)&&
+  new Set(seen).size===seen.length&&new Set(expected).size===expected.length&&
+  seen.length===expected.length&&seen.every(x=>expected.includes(x));
+ for(const [, ,id,body] of rows){
+  const task=t.get(id);if(!task)continue;
+  const fields=body.match(/(?:^|[^\S\r\n])Requirements:\s+(MC-R\d+(?:,\s*MC-R\d+)*)\.\s+Dependencies:\s+(none|MC-T\d+(?:,\s*MC-T\d+)*)\.\s*$/);
+  if(!fields||[...body.matchAll(/(?:^|[^\S\r\n])(?:Requirements|Dependencies)[^\S\r\n]*:/gi)].length!==2){
+   bad(id+" malformed or missing task board link declarations");continue;
+  }
+  const requirements=fields[1].split(/,\s*/),dependencies=fields[2]==="none"?[]:fields[2].split(/,\s*/);
+  if(!sameLinks(requirements,task.requirements))bad(id+" task board requirements mismatch");
+  if(!sameLinks(dependencies,task.depends_on))bad(id+" task board dependencies mismatch");
+ }
  return e;
 }
 
