@@ -60,7 +60,13 @@ def git_blob_sha256(data: bytes) -> tuple[str, str]:
 def load_baseline(path: Path) -> dict[str, Any]:
     if path.is_symlink() or not path.is_file():
         raise ValueError("baseline must be an existing regular non-symlink file")
-    raw = path.read_bytes()
+    return load_baseline_bytes(path.read_bytes())
+
+
+def load_baseline_bytes(raw: bytes) -> dict[str, Any]:
+    """Validate the exact approved historical bytes without filesystem access."""
+    if type(raw) is not bytes:
+        raise ValueError("baseline bytes required")
     blob, digest = git_blob_sha256(raw)
     if blob != BASELINE_BLOB or digest != BASELINE_SHA256:
         raise ValueError("approved baseline bytes do not match exact Company source pins")
@@ -116,6 +122,8 @@ def github_public_json(route: str) -> dict[str, Any]:
             obj = json.loads(data)
             if not isinstance(obj, dict):
                 raise SourceUnavailable("unexpected_response")
+            if "compared_paths" in obj:
+                raise SourceUnavailable("unexpected_rest_scope_proof")
             return obj
     except urllib.error.HTTPError as e:
         if e.code == 404:
@@ -164,7 +172,11 @@ def collect_evidence(baseline: dict[str, Any], fetch: Callable[[str], dict[str, 
             heads[repo] = result
 
     comparisons: dict[tuple[str, str], dict[str, Any]] = {}
-    keys = sorted({(ref["repo"], ref["ref"]) for _, ref in additional_refs if scope_class(ref["scope"]) == "canonical" and heads[ref["repo"]]["state"] == "public_main_observed"})
+    required_paths: dict[tuple[str, str], set[str]] = {}
+    for _, ref in additional_refs:
+        if scope_class(ref["scope"]) == "canonical" and heads[ref["repo"]]["state"] == "public_main_observed":
+            required_paths.setdefault((ref["repo"], ref["ref"]), set()).add(ref["path"])
+    keys = sorted(required_paths)
 
     def compare(key: tuple[str, str]) -> tuple[tuple[str, str], dict[str, Any]]:
         repo, predecessor = key
@@ -179,12 +191,25 @@ def collect_evidence(baseline: dict[str, Any], fetch: Callable[[str], dict[str, 
             files = response.get("files")
             if not isinstance(files, list) or len(files) >= 300:
                 raise SourceUnavailable("incomplete_file_comparison")
+            compared_paths = None
+            if "compared_paths" in response:
+                declared = response["compared_paths"]
+                if (not isinstance(declared, list) or not 0 < len(declared) <= MAX_REFS
+                        or any(not isinstance(path, str) or not path for path in declared)
+                        or len(set(declared)) != len(declared)
+                        or not required_paths[key].issubset(declared)):
+                    raise SourceUnavailable("incomplete_tracked_path_comparison")
+                compared_paths = set(declared)
             changed = []
             for item in files:
+                if not isinstance(item, dict):
+                    raise SourceUnavailable("malformed_comparison")
                 filename = item.get("filename")
                 prior = item.get("previous_filename")
                 if not isinstance(filename, str) or (prior is not None and not isinstance(prior, str)):
                     raise SourceUnavailable("malformed_comparison")
+                if compared_paths is not None and filename not in compared_paths and prior not in compared_paths:
+                    raise SourceUnavailable("incomplete_tracked_path_comparison")
                 changed.append({"path": filename, "previous_path": prior, "status": item.get("status")})
             return key, {"state": "compared", "head": head_sha, "changed_files": changed, "commits_ahead": response.get("ahead_by")}
         except SourceUnavailable as e:

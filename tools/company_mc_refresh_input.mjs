@@ -158,15 +158,15 @@ export function buildCurrentRefresh(inventory, refresh, extra, hashes) {
     base_projection_modified:false};
 }
 
-/** Three explicit inputs produce refresh JSON; an optional fourth produces HTML. */
+/** Three inputs produce refresh JSON; a fourth produces HTML; a fifth supplies explicit assessment. */
 export function runCli(argv, {
   read=p=>{if(!statSync(p).isFile())throw new Error("not a regular file");return readFileSync(p);},
   write=s=>process.stdout.write(s),
   error=s=>process.stderr.write(s)
 }={}) {
-  if (!Array.isArray(argv) || (argv.length!==3 && argv.length!==4) || argv.some(p=>typeof p!=="string"||
+  if (!Array.isArray(argv) || (argv.length!==3 && argv.length!==4 && argv.length!==5) || argv.some(p=>typeof p!=="string"||
       !p.trim()||p.startsWith("-"))) {
-    error("Usage: node tools/company_mc_refresh_input.mjs PRIOR.json PRIMARY.json SUPPLEMENTAL.json [BASE-REPORT.json]\n");
+    error("Usage: node tools/company_mc_refresh_input.mjs PRIOR.json PRIMARY.json SUPPLEMENTAL.json [BASE-REPORT.json [REFRESH-AGE.json]]\n");
     return 2;
   }
   let output;
@@ -190,7 +190,11 @@ export function runCli(argv, {
         "invalid base report object");
       if(Object.hasOwn(base,"base_inventory_sha256"))
         require(base.base_inventory_sha256===hashes.inventory,"base inventory mismatch");
-      output=renderOfflineReport({...base,current_refresh});
+      // Replace an inherited assessment only when the caller supplies the fifth file.
+      // The renderer validates its binding to the new refresh; no clock or defaults are used.
+      const report={...base,current_refresh};
+      if(argv.length===5)report.current_refresh_age=parseBytes(read(argv[4]));
+      output=renderOfflineReport(report);
     }
   } catch {
     error(argv.length===3?"Invalid or unreadable source refresh input; no JSON emitted.\n":

@@ -1,0 +1,3 @@
+# Public source distribution
+
+This source projection contains generic implementation and synthetic regression tests. Owner-specific repository-admission artifacts, native locator correction records and the private scope expansion extension are retained separately in the owner-controlled local source history; they are not public distribution inputs. The generic owner dashboard, original source-watch scope, tender receipt readers and owner-authenticated interface do not require those private policy artifacts. This distribution does not establish a deployed runtime, a current source observation or access authorization. No live configuration, procurement data, customer data or owner-private receipts are included.

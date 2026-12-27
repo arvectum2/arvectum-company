@@ -64,6 +64,19 @@ The JSON object consists of:
   Each card shows the historical counts and separate refresh observation;
   absence of this optional object leaves the original offline view intact.
 
+- optional `current_refresh_age`: use only with `current_refresh`; provide
+  `{"assessed_at":"2026-01-02T11:00:00.000Z","max_age_seconds":3600}`
+  (example, not a fixed policy). The explicit UTC millisecond timestamp may
+  not precede the refresh snapshot. The age limit is a nonnegative whole
+  number of seconds with safe millisecond conversion. Each observation is
+  evaluated against its own supplied timestamp: at the limit is within
+  threshold, over the limit is stale, and no receipt stays unknown.
+  The main and previously observed supplemental public scopes are tallied
+  separately. This does not authenticate timestamps, change marker counts,
+  affect filters, apply the Source Watch 30-hour threshold, or evaluate
+  task status or acceptance. With no assessment, existing output is
+  unchanged. The renderer does not read the clock.
+
 - optional `local_board_review`: `schema="company.mc.local-board-review-input/1"`,
   matching `base_brief_sha256` and `base_inventory_sha256`, SHA-256
   `receipt_report_sha256` of the supplied local-reader result, the explicit

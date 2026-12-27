@@ -18,17 +18,51 @@ class GitUnavailable(Exception):
     pass
 
 
+def _diff_rows(raw):
+    """Decode NUL-framed Git name-status without discarding rename endpoints."""
+    if not raw:
+        return
+    if not raw.endswith(b"\0"):
+        raise GitUnavailable("git_malformed_diff")
+    fields = raw[:-1].split(b"\0")
+    i = 0
+    try:
+        while i < len(fields):
+            code = fields[i].decode("ascii", "strict")
+            i += 1
+            if re.fullmatch(r"[RC][0-9]{1,3}", code):
+                old, new = (fields[i+j].decode("utf-8", "strict") for j in (0, 1))
+                i += 2
+                if not old or not new:
+                    raise GitUnavailable("git_malformed_diff")
+                yield {"filename": new, "previous_filename": old, "status": "renamed"}
+            elif re.fullmatch(r"[ADMTUXB]|M[0-9]{1,3}", code):
+                path = fields[i].decode("utf-8", "strict")
+                i += 1
+                if not path:
+                    raise GitUnavailable("git_malformed_diff")
+                kind = {"A": "added", "D": "removed", "M": "modified", "T": "changed"}.get(code[0], "modified")
+                yield {"filename": path, "status": kind}
+            else:
+                raise GitUnavailable("git_malformed_diff")
+    except (IndexError, UnicodeError):
+        raise GitUnavailable("git_malformed_diff") from None
+
+
 class GitPublicEvidence:
     def __init__(self, root, baseline, fallback, *, unavailable=GitUnavailable):
         self.root = Path(root)
         self.fallback = fallback
         self.unavailable = unavailable
         self.refs = {}
+        self.paths = {}
         self.heads = {}
         for entry in baseline["project_details"].values():
             for source in entry["source_refs"]:
                 if source["scope"] == "canonical_commit":
-                    self.refs.setdefault(source["repo"], set()).add(source["ref"])
+                    repo, revision, path = (source[k] for k in ("repo", "ref", "path"))
+                    self.refs.setdefault(repo, set()).add(revision)
+                    self.paths.setdefault((repo, revision), set()).add(path)
         if not self.root.is_absolute() or self.root.resolve() != self.root:
             raise ValueError("Git evidence cache path invalid")
 
@@ -62,12 +96,28 @@ class GitPublicEvidence:
     def _url(self, repo):
         return f"https://github.com/arvectum2/{repo}.git"
 
+    def _rest(self, route):
+        response = self.fallback(route)
+        if isinstance(response, dict) and "compared_paths" in response:
+            raise self.unavailable("unexpected_rest_scope_proof")
+        return response
+
+    def _rest_head(self, repo, route):
+        response = self._rest(route)
+        commit = response.get("commit") if isinstance(response, dict) else None
+        pin = commit.get("sha") if isinstance(commit, dict) else None
+        if not isinstance(pin, str) or not SHA.fullmatch(pin):
+            raise self.unavailable("missing_main_commit")
+        self.heads[repo] = pin
+        return response
+
     def fetch(self, route):
         m = ROUTE.fullmatch(route)
         if not m or m[1] not in self.refs:
             raise ValueError("source route not admitted")
         repo = m[1]
         if m[2] == "branches/main":
+            self.heads.pop(repo, None)
             try:
                 raw = self._git("ls-remote", self._url(repo), "refs/heads/main").stdout
                 parts = raw.decode("ascii", "strict").split()
@@ -78,16 +128,16 @@ class GitPublicEvidence:
             except GitUnavailable as exc:
                 if str(exc) == "not_public_or_not_found":
                     raise self.unavailable("not_public_or_not_found") from None
-                return self.fallback(route)
+                return self._rest_head(repo, route)
             except UnicodeError:
-                return self.fallback(route)
+                return self._rest_head(repo, route)
         prior, target = m[3], m[4]
         if prior not in self.refs[repo] or target != self.heads.get(repo):
             raise ValueError("unverified comparison request")
         try:
             return self._compare(repo, prior, target)
         except GitUnavailable:
-            return self.fallback(route)
+            return self._rest(route)
 
     def _compare(self, repo_name, prior, target):
         self._private(self.root)
@@ -126,22 +176,22 @@ class GitPublicEvidence:
                 raise GitUnavailable("git_ancestry_unavailable")
             ahead = self._git("-C", str(repo), "rev-list", "--count", prior+".."+target).stdout
             files_raw = self._git("-C", str(repo), "diff", "--name-status", "-z", "-M", prior, target).stdout
-            fields = files_raw.split(b"\0")
-            if fields[-1] == b"":
-                fields.pop()
-            files = []
-            i = 0
-            while i < len(fields):
-                code = fields[i].decode("ascii", "strict"); i += 1
-                if code.startswith("R") or code.startswith("C"):
-                    old = fields[i].decode("utf-8", "strict"); new = fields[i+1].decode("utf-8", "strict"); i += 2
-                    files.append({"filename": new, "previous_filename": old, "status": "renamed"})
-                else:
-                    path = fields[i].decode("utf-8", "strict"); i += 1
-                    kind = {"A": "added", "D": "removed", "M": "modified", "T": "changed"}.get(code[:1], "modified")
-                    files.append({"filename": path, "status": kind})
-                if len(files) >= 300:
-                    raise GitUnavailable("git_comparison_too_large")
-            return {"status": "identical" if prior == target else "ahead", "ahead_by": int(ahead), "files": files}
+            paths = self.paths[(repo_name, prior)]
+            files, exact = [], []
+            total = 0
+            for row in _diff_rows(files_raw):
+                total += 1
+                if total < 300:
+                    files.append(row)
+                if row["filename"] in paths or row.get("previous_filename") in paths:
+                    if len(exact) >= 299:
+                        raise GitUnavailable("git_scoped_comparison_too_large")
+                    exact.append(row)
+            result = {"status": "identical" if prior == target else "ahead", "ahead_by": int(ahead)}
+            if total < 300:
+                return dict(result, files=files)
+            # This is a complete native diff, not somebody else's capped page.
+            # Narrow only the returned evidence to baseline-bound exact paths.
+            return dict(result, files=exact, compared_paths=sorted(paths))
         finally:
             os.close(fd)

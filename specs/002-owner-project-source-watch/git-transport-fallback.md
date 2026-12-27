@@ -21,3 +21,36 @@ Source errors preserve previous evidence and remain visible. A Git HEAD or chang
 - A combined Mission Control view of Company source-watch candidate reports and WSF-07A authoritative Inbox needs a separately admitted, read-only cross-system report contract. It must never auto-update the approved WSF-05 business queue.
 
 Approved bounded implementation/deployment scope is recorded by `docs/governance/decisions/DECISION-2026-11-21-SOURCE-WATCH-GIT-FAILOVER.md`. This approval does not replace operator-side live checks.
+
+### Complete native comparisons with large file sets
+
+An ancestry-verified native Git diff may contain 300 or more changed files.
+When the existing output bound and full NUL framing are satisfied, the Git
+reader emits only the exact approved baseline paths for that repository and
+predecessor, with both endpoints retained for matching renames. The watcher
+rejects a scoped response unless every watched path for that comparison is
+covered and every returned file matches that scope. The anonymous REST
+300-file cap, source/baseline pins, stable head checks, output and network
+limits, delegated positions, report shape and authority are unchanged.
+An empty scoped result is unrelated repository activity, not task completion.
+The native scope key is reserved: it is explicitly rejected at HTTP ingress
+and at the Git reader fallback boundary.
+A successful fallback for main supplies the validated comparison head,
+though not extra authority. Each new head query clears any cached pin; a
+failed or malformed fallback cannot authorize a comparison against an older head.
+
+### Candidate 43-ref review scope, 2026-12-27
+
+The exact separate board addendum proposes eight public native task-board
+locators over seven already-existing project identities. Historic WSF-05
+snapshot bytes, 22-project/51-action scope, old 35 references, five delegated
+WSF-07A locators and all business statuses remain unchanged. The candidate
+adds source drift evidence, not source-derived task completion. The explicit
+expanded collector requires the original pinned bytes, addendum bytes and
+a caller-provided transport; the strict expanded sanitizer independently
+matches all 43 project/source tuples, historic stages, schema, digests,
+coverage and flags. Its output is version 2 review-only. The default watcher
+CLI, old /1 sanitizer, launchd, publisher and old aggregate remain unchanged.
+No expanded report is written to the existing 35-ref report directory by this
+candidate. A later admitted native rollout requires separate owner scope
+approval, verified AWM/AMC consumer compatibility and natural schedule evidence.
