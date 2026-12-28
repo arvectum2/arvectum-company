@@ -30,16 +30,17 @@ def _observation(v,*,owner=False,assertion=False):
 def _record(v,row,specs,version,pin):
     need(v["deal_id"]==row["deal_id"] and v["registry_revision"]==row["revision"] and v["catalog_version"]==version and v["catalog_sha256"]==pin)
     fields=tuple(FieldValue(f["field_id"],f["item_id"],tuple(_observation(a,assertion=True) for a in f["extracted"]),
-        _observation(f["owner_override"],owner=True),_observation(f["effective"])) for f in v["fields"])
-    card=AnalysisCard(v["deal_id"],row["title"],row.get("customer_name") or "",v["analysis_revision"],fields,archived=bool(row["archived"]))
+        _observation(f["owner_override"],owner=True),_observation(f["effective"]),
+        f.get("canonical_evidence_state"),f.get("canonical_evidence")) for f in v["fields"])
+    card=AnalysisCard(v["deal_id"],row["title"],row.get("customer_name") or "",v["analysis_revision"],fields,archived=bool(row["archived"]),catalog_version=version)
     validate_card(card,specs_map(specs));return card
 
 class LocalAnalysisPort:
-    def __init__(self,*,binding,principal,session_factory,registry_service,analysis_service,analysis_schemas,catalog,catalog_raw,catalog_sha,clock=None,conflict_errors=()):
+    def __init__(self,*,binding,principal,session_factory,registry_service,analysis_service,analysis_schemas,catalog,catalog_raw,catalog_sha,clock=None,conflict_errors=(),catalog_version="1.1.0"):
         need(type(binding) is OwnerBinding and principal.organization_id==binding.organization_id and principal.actor_id==binding.actor_id and principal.role=="owner")
-        need(catalog.sha256==catalog_sha and catalog.version==json.loads(catalog_raw)["catalog_version"])
+        need(catalog.sha256==catalog_sha and catalog.version==catalog_version==json.loads(catalog_raw)["catalog_version"])
         self.binding=binding;self.principal=principal;self.sessions=session_factory;self.registry=registry_service;self.domain=analysis_service;self.schemas=analysis_schemas
-        self.domain_catalog=catalog;self.specs=catalog_specs(catalog_raw,catalog_sha);self.pin=catalog_sha;self.clock=clock or (lambda:datetime.now(timezone.utc));self.conflict_errors=tuple(conflict_errors)+ (registry_service.RegisterConflict,)
+        self.domain_catalog=catalog;self.specs=catalog_specs(catalog_raw,catalog_sha,catalog_version=catalog_version);self.pin=catalog_sha;self.clock=clock or (lambda:datetime.now(timezone.utc));self.conflict_errors=tuple(conflict_errors)+ (registry_service.RegisterConflict,)
     def catalog(self):return self.specs
     def _rows(self,session):
         rows=self.registry.list_owner_tenders(session,self.principal,include_archived=True)
@@ -68,7 +69,7 @@ class LocalAnalysisPort:
                     v=self.domain.get_analysis(session,self.principal,rid,catalog=self.domain_catalog)
                     if v["analysis_revision"]!=key["analysis_revision"]:raise RegistryConflict("Сведения анализа изменились; обновите страницу.")
                     cards.append(_record(v,rows[rid],self.specs,self.domain_catalog.version,self.pin))
-                return AnalysisPage(self.binding.label,tuple(cards),r["matched_count"],q.after_deal_id,r["next_after_deal_id"])
+                return AnalysisPage(self.binding.label,tuple(cards),r["matched_count"],q.after_deal_id,r["next_after_deal_id"],catalog_version=self.domain_catalog.version)
     def execute(self,cmd):
         need(type(cmd) is AnalysisCommand and cmd.owner_identity_sha256==self.binding.owner_identity_sha256)
         need(cmd.field_id in specs_map(self.specs) and editable(specs_map(self.specs)[cmd.field_id]))

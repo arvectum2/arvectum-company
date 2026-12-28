@@ -8,8 +8,9 @@ from urllib.parse import parse_qsl,urlsplit,urlencode
 MAX_BODY=16384
 TOKEN_SECONDS=900
 ID=re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
+RANKING_ACTIONS={"RECORD_OWNER_PLACE","CLEAR_OWNER_PLACE","RECORD_COMPETITOR_WINNER_PRICE","CLEAR_COMPETITOR_WINNER_PRICE"}
 ACTIONS={
-    "tender":{"CREATE","EDIT","RECORD_SUBMITTED","RETRACT_SUBMISSION","RECORD_DECISION","RECORD_OUTCOME","REQUEST_AWM_PREPARE","ARCHIVE","RESTORE"},
+    "tender":{"CREATE","EDIT","RECORD_SUBMITTED","RETRACT_SUBMISSION","RECORD_DECISION","RECORD_OUTCOME","REQUEST_AWM_PREPARE","ARCHIVE","RESTORE"}|RANKING_ACTIONS,
     "contract":{"CREATE","EDIT","RECORD_PHASE","RECORD_SIGNATURE","ARCHIVE","RESTORE"},
 }
 LAWS={"44","223","OTHER","UNKNOWN"}
@@ -102,6 +103,10 @@ class TenderCard:
     native_namespace:str=""
     native_lot_id:str|None=None
     native_lot_confirmed:bool=False
+    owner_place:int|None=None
+    owner_place_evidence:object=None
+    competitor_winner_kopecks:int|None=None
+    competitor_winner_evidence:object=None
 @dataclass(frozen=True)
 class ContractCard:
     contract_id:str
@@ -130,6 +135,7 @@ class RegistrySnapshot:
     synthetic:bool=False
     contract_writable:bool=True
     projection_notice:str|None=None
+    ranking_enabled:bool=False
 @dataclass(frozen=True)
 class RegistryQuery:
     search:str=""
@@ -141,10 +147,11 @@ REGISTRY_SORTS={"default":"Исходный порядок","title":"Назва�
     "procedure":"Номер процедуры","nmc":"НМЦ","offer":"Предложение","award":"Цена результата",
     "submitted_date":"Дата подачи (по дню)","outcome_date":"Дата результата (по дню)",
     "decision":"Решение владельца","outcome":"Результат"}
+RANKING_SORTS={"owner_place":"Место участника (со слов владельца)","competitor_winner":"Цена победителя/конкурента"}
 REGISTRY_DIRECTIONS={"asc":"По возрастанию","desc":"По убыванию"}
 REGISTRY_ARCHIVE={"all":"Включая архив","active":"Только активные карточки","archived":"Только архив"}
 
-def parse_registry_query(raw):
+def parse_registry_query(raw,*,ranking_enabled=False):
     """Read-only strict query; never accept organization or mutation fields."""
     need(type(raw) is str and len(raw.encode("utf-8"))<=2048 and not re.search(r"%(?![0-9a-fA-F]{2})",raw))
     try:pairs=parse_qsl(raw,keep_blank_values=True,strict_parsing=True,encoding="utf-8",errors="strict",max_num_fields=4) if raw else []
@@ -152,7 +159,7 @@ def parse_registry_query(raw):
     f=dict(pairs);need(len(f)==len(pairs) and set(f)<={"q","sort","direction","archive"})
     q=text(f.get("q",""),256);need(all(c.isprintable() for c in q))
     query=RegistryQuery(q,f.get("sort","default"),f.get("direction","asc"),f.get("archive","all"))
-    need(query.sort in REGISTRY_SORTS and query.direction in REGISTRY_DIRECTIONS and query.archive in REGISTRY_ARCHIVE)
+    need(query.sort in (REGISTRY_SORTS|RANKING_SORTS if ranking_enabled else REGISTRY_SORTS) and query.direction in REGISTRY_DIRECTIONS and query.archive in REGISTRY_ARCHIVE)
     return query
 
 def registry_tender_rows(rows,query):
@@ -162,7 +169,7 @@ def registry_tender_rows(rows,query):
     Monetary values are the actual RUB minor units, not formatted strings.
     """
     need(type(query) is RegistryQuery and type(rows) is tuple and len(rows)<=1000)
-    need(query.sort in REGISTRY_SORTS and query.direction in REGISTRY_DIRECTIONS and query.archive in REGISTRY_ARCHIVE)
+    need(query.sort in REGISTRY_SORTS|RANKING_SORTS and query.direction in REGISTRY_DIRECTIONS and query.archive in REGISTRY_ARCHIVE)
     terms=query.search.casefold().split()
     matched=[]
     for r in rows:
@@ -179,6 +186,15 @@ def registry_tender_rows(rows,query):
         except ValueError:raise FormError("Некорректная дата карточки.") from None
     def key(r):
         field=query.sort
+        if field in RANKING_SORTS:
+            from tools.company_mc_owner_result_evidence import normalize
+            competitor=field=="competitor_winner"
+            v=r.competitor_winner_kopecks if competitor else r.owner_place
+            proof=r.competitor_winner_evidence if competitor else r.owner_place_evidence
+            if type(v) is not int or not 1<=v<=(10**15 if competitor else 10**6):return None
+            try:normalize(proof,competitor=competitor)
+            except (ValueError,TypeError,KeyError,OverflowError):return None
+            return v
         if field in ("nmc","offer","award"):
             v=getattr(r,field+"_kopecks");need(v is None or type(v) is int and v>=0);return v
         if field=="submitted_date":return day(r.submitted_date or r.submitted_instant)
@@ -232,7 +248,7 @@ FIELDSETS={
  ("contract","RECORD_PHASE"):{"phase","reason","attest"},
  ("contract","RECORD_SIGNATURE"):{"signed_state","signed_date","reason","attest"},
 }
-def parse_command(body,secret,owner_hash,now):
+def parse_command(body,secret,owner_hash,now,*,ranking_enabled=False):
     need(type(body) is bytes and 0<len(body)<=MAX_BODY)
     try:pairs=parse_qsl(body.decode("ascii"),encoding="utf-8",errors="strict",strict_parsing=True,keep_blank_values=True,max_num_fields=24)
     except (ValueError,UnicodeError):raise FormError() from None
@@ -245,6 +261,9 @@ def parse_command(body,secret,owner_hash,now):
     need(int(now.timestamp())<=int(expiry)<=int(now.timestamp())+TOKEN_SECONDS,"Форма устарела, откройте заново.")
     msg="|".join((entity,action,rid,rev,idem,expiry))
     need(re.fullmatch(r"[0-9a-f]{64}",f["csrf"]) and hmac.compare_digest(hmac.new(secret,msg.encode(),hashlib.sha256).hexdigest(),f["csrf"]),"Подтверждение формы недействительно.")
+    if action in RANKING_ACTIONS:
+        need(entity=="tender" and ranking_enabled,"Рейтинг не подключён.")
+        return _parse_ranking_form(f,entity,action,rid,int(rev),idem,owner_hash,int(expiry))
     fields=FIELDSETS.get((entity,action),{"reason","attest"})
     optional={"service_kind"} if entity=="tender" and action=="EDIT" else set()
     required=fields-optional
@@ -270,6 +289,27 @@ def parse_command(body,secret,owner_hash,now):
         need(not (v["start_date"] and v["end_date"]) or v["start_date"]<=v["end_date"],"Проверьте период договора.")
     return RegistryCommand(entity,action,rid or None,int(rev),idem,v,owner_hash,datetime.fromtimestamp(int(expiry)-TOKEN_SECONDS,timezone.utc).isoformat())
 
+def _parse_ranking_form(f,entity,action,rid,revision,idem,owner_hash,expiry):
+    from tools.company_mc_owner_result_evidence import evidence
+    competitor=action in ("RECORD_COMPETITOR_WINNER_PRICE","CLEAR_COMPETITOR_WINNER_PRICE")
+    clear=action in ("CLEAR_OWNER_PLACE","CLEAR_COMPETITOR_WINNER_PRICE")
+    value_key="competitor_winner_kopecks" if competitor else "owner_place"
+    proof_key="competitor_winner_evidence" if competitor else "owner_place_evidence"
+    extra={"reason","attest"} if clear else {"reason","attest","ranking_value","evidence_stage","evidence_reference","evidence_revision","evidence_date","evidence_at"}
+    need(set(f)==COMMON|extra and f["attest"]=="1","Подтвердите ручную запись результата.")
+    reason=text(f["reason"],2048,True)
+    if clear:value=None;proof=None
+    else:
+        if competitor:
+            value=amount(f["ranking_value"]);need(type(value) is int and 1<=value<=10**15,"Цена победителя должна быть положительной.")
+        else:
+            need(bool(re.fullmatch(r"[1-9]\d{0,6}",f["ranking_value"])),"Место — положительное целое число.")
+            value=int(f["ranking_value"]);need(value<=10**6)
+        try:proof=evidence(f["evidence_stage"],f["evidence_reference"],f["evidence_revision"],f["evidence_date"],f["evidence_at"],competitor=competitor)
+        except (ValueError,TypeError,OverflowError):raise FormError("Укажите основание и один формат даты результата.") from None
+    return RegistryCommand(entity,action,rid,revision,idem,{"ranking":{value_key:value,proof_key:proof},"reason":reason,"attest":True},owner_hash,
+        datetime.fromtimestamp(expiry-TOKEN_SECONDS,timezone.utc).isoformat())
+
 def esc(v):return html.escape(str(v),quote=True)
 def money(v):
     return "" if v is None else f"{v//100}.{v%100:02d}"
@@ -289,7 +329,7 @@ PHASE_TEXT={"PREPARATION":"Подготовка","AWAIT_EXECUTION":"Ожидае
 SIGNED_TEXT={"DRAFT":"Проект","SIGNED":"Подписан","UNKNOWN":"Не подтверждено"}
 HANDOFF={"NOT_REQUESTED":"Не создано","PENDING":"Подготовка ожидает создания","CREATED":"Подготовка создана","FAILED":"Не удалось создать подготовку","REVOKED":"Запрос подготовки отменён","REVIEW_REQUIRED":"Подготовка требует сверки"}
 _CSS="body{font:16px system-ui,sans-serif;background:#f3f5f9;margin:0;color:#172132}main,header{max-width:1100px;margin:auto;padding:1rem}a{color:#13599c}nav{display:flex;gap:1rem;flex-wrap:wrap}.card{background:white;border:1px solid #d8dde7;border-radius:12px;padding:1rem;margin:1rem 0}.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.75rem}label{display:flex;flex-direction:column;gap:.2rem;min-width:0}input,textarea,select,button{font:inherit;box-sizing:border-box;padding:.5rem;border:1px solid #aab4c4;border-radius:6px;max-width:100%;min-width:0}.check{display:block}.check input{margin-right:.4rem}button{margin:.7rem 0;background:#075da9;color:white;border:none;cursor:pointer}details{margin:.8rem 0}summary{cursor:pointer;font-weight:650}.muted{color:#536071}p{overflow-wrap:anywhere}@media(max-width:480px){.fields{grid-template-columns:minmax(0,1fr)}main,header{padding:.65rem}.card{padding:.75rem}}"
-ACTION_TEXT={"CREATE":"Создание","EDIT":"Правка","RECORD_SUBMITTED":"Факт подачи","RETRACT_SUBMISSION":"Исправление факта подачи","REQUEST_AWM_PREPARE":"Запрос подготовки договора","WON_PREPARE":"Создание подготовки","LEGACY_IMPORT":"Перенос прежней записи","LINK_DEAL":"Подтверждённая связь с закупкой","RECORD_DECISION":"Решение","RECORD_OUTCOME":"Результат","RECORD_PHASE":"Фаза договора","RECORD_SIGNATURE":"Факт подписания","ARCHIVE":"Архивирование","RESTORE":"Восстановление"}
+ACTION_TEXT={"CREATE":"Создание","EDIT":"Правка","RECORD_SUBMITTED":"Факт подачи","RETRACT_SUBMISSION":"Исправление факта подачи","REQUEST_AWM_PREPARE":"Запрос подготовки договора","WON_PREPARE":"Создание подготовки","LEGACY_IMPORT":"Перенос прежней записи","LINK_DEAL":"Подтверждённая связь с закупкой","RECORD_DECISION":"Решение","RECORD_OUTCOME":"Результат","RECORD_RANKING":"Место / цена победителя (со слов владельца)","RECORD_PHASE":"Фаза договора","RECORD_SIGNATURE":"Факт подписания","ARCHIVE":"Архивирование","RESTORE":"Восстановление"}
 def history_section(events,revision):
     need(type(events) is tuple and len(events)<=100 and all(type(e) is RegistryEvent and type(e.revision) is int and 0<e.revision<=revision and e.action in ACTION_TEXT for e in events))
     if not events:return '<p class="muted">Подтверждённая история пока не передана.</p>'
@@ -338,6 +378,34 @@ def render_registry(snapshot,secret,now,*,query=None,analysis_enabled=False):
         fields+=input_field("source","Источник (ручная отметка)",v.source)+input_field("lot_id","Номер лота (ручная отметка)",v.lot_id)
         if r is None:fields+=select("law","Закон / режим",LAW_TEXT,v.law)
         return fields+input_field("reported_procedure_id","Номер процедуры (ручная отметка)",v.reported_procedure_id)+(select("service_kind","Вид закупки",SERVICE_TEXT,v.service_kind) if v.outcome!="WON" else "")+input_field("source_url","Основная HTTPS-ссылка",v.source_url,"url")+input_field("reported_eis_url","Ссылка ЕИС (ручная)",v.reported_eis_url,"url")+input_field("reported_etp_url","Ссылка ЭТП (ручная)",v.reported_etp_url,"url")+input_field("nmc","НМЦ, ₽",money(v.nmc_kopecks))+area("notes","Заметка",v.notes)+area("complaint_status","Жалоба / статус жалобы (ручная отметка)",v.complaint_status)
+    def ranking_detail(r,competitor):
+        from tools.company_mc_owner_result_evidence import normalize,result_evidence_html,PLACEMENT_STAGES,COMPETITOR_STAGES
+        value=r.competitor_winner_kopecks if competitor else r.owner_place
+        raw=r.competitor_winner_evidence if competitor else r.owner_place_evidence
+        label="Цена победителя / конкурента" if competitor else "Место участника"
+        update="RECORD_COMPETITOR_WINNER_PRICE" if competitor else "RECORD_OWNER_PLACE"
+        clear="CLEAR_COMPETITOR_WINNER_PRICE" if competitor else "CLEAR_OWNER_PLACE"
+        try:proof=normalize(raw,competitor=competitor)
+        except (ValueError,TypeError,KeyError,OverflowError):proof=None
+        known=type(value) is int and 1<=value<=(10**15 if competitor else 10**6) and proof is not None
+        shown=(money(value)+" ₽" if competitor else str(value)) if known else "не установлено"
+        out='<p>'+esc(label)+': '+esc(shown)+'</p>'
+        if known:out+=result_evidence_html(proof,competitor=competitor)
+        elif value is not None:out+='<p class="muted">Подтверждённое основание доступно не было; значение не принято.</p>'
+        if not (r.archived or r.archive_date):
+            if competitor or r.submitted:
+                v=proof or {}
+                stages=COMPETITOR_STAGES if competitor else PLACEMENT_STAGES
+                body=input_field("ranking_value",label+( " (₽)" if competitor else ""),money(value) if known and competitor else str(value) if known else "",required=True)
+                body+=select("evidence_stage","Основание",stages,v.get("stage"))
+                body+=input_field("evidence_reference","Ссылка HTTPS или точная ссылка на документ",v.get("reference"),required=True)
+                body+=input_field("evidence_revision","Версия источника (если известна)",v.get("reported_source_revision"))
+                body+=input_field("evidence_date","Дата результата (если известна)",v.get("result_date"),"date")
+                body+=input_field("evidence_at","ИЛИ время результата ISO с часовым поясом (если известно)",v.get("result_at_utc"))
+                out+='<details><summary>Записать / исправить: '+esc(label)+'</summary><p>Не изменяет результат участия или нашу цену. Факт сообщает владелец.</p>'+form("tender",update,r.deal_id,r.revision,body+reason()+attest(),"Сохранить отметку")+'</details>'
+            if value is not None or raw is not None:
+                out+='<details><summary>Очистить отметку: '+esc(label)+'</summary>'+form("tender",clear,r.deal_id,r.revision,reason()+attest(),"Очистить (сохранить историю)")+'</details>'
+        return out
     def contract_fields(r=None):
         v=r or ContractCard("",0,"","")
         return input_field("title","Название",v.title)+input_field("customer","Заказчик (если известен)",v.customer)+input_field("number","Номер договора",v.number)+input_field("amount","Сумма договора, ₽",money(v.amount_kopecks))+input_field("start_date","Начало",v.start_date,"date")+input_field("end_date","Окончание",v.end_date,"date")+input_field("signed_date","Дата договора (если известна)",v.signed_date,"date")+area("notes","Заметка",v.notes)
@@ -349,15 +417,17 @@ def render_registry(snapshot,secret,now,*,query=None,analysis_enabled=False):
     out.append('</header><main><section id="tenders"><h2>Мои заявки</h2><p>Ручной реестр участия. Автоматическая выдача DTR не меняет эти статусы.</p><div class="card"><details><summary>Добавить закупку</summary>'+form("tender","CREATE","",0,tender_fields(),"Добавить")+'</details></div>')
     need(all(type(r) is TenderCard and type(r.submitted) is bool for r in snapshot.tenders))
     query=RegistryQuery() if query is None else query
+    need(type(snapshot.ranking_enabled) is bool and query.sort in (REGISTRY_SORTS|RANKING_SORTS if snapshot.ranking_enabled else REGISTRY_SORTS))
     rows=registry_tender_rows(snapshot.tenders,query)
     out.append('<form method="get" action="/registry"><div class="fields">'+input_field("q","Поиск: название, заказчик, номер, лот",query.search)+
-        select("sort","Сортировать",REGISTRY_SORTS,query.sort)+select("direction","Порядок",REGISTRY_DIRECTIONS,query.direction)+
+        select("sort","Сортировать",REGISTRY_SORTS|RANKING_SORTS if snapshot.ranking_enabled else REGISTRY_SORTS,query.sort)+select("direction","Порядок",REGISTRY_DIRECTIONS,query.direction)+
         select("archive","Архив",REGISTRY_ARCHIVE,query.archive)+'</div><button type="submit">Найти и сортировать</button> <a href="/registry">Сбросить</a></form>')
     out.append('<p class="muted">Найдено '+str(len(rows))+' из '+str(len(snapshot.tenders))+' карточек полного реестра. Неуказанные значения сортируются в конец.</p>')
     out.append(tender_filter_controls(rows))
     for r in rows:
         need(type(r) is TenderCard and ID.fullmatch(r.deal_id) and type(r.revision) is int and r.revision>0 and r.decision in DEC_TEXT and r.outcome in OUT_TEXT and r.handoff_state in HANDOFF)
-        out.append('<article class="card" data-scope="'+tender_scope(r)+'" id="tender-'+esc(r.deal_id)+'"><h3>'+esc(r.title)+'</h3><p>'+esc(r.buyer)+' · '+esc(LAW_TEXT.get(r.law,"Режим не указан"))+' · '+esc(r.native_id or r.reported_procedure_id or "Ручная карточка")+'</p><p>НМЦ: '+esc(money(r.nmc_kopecks) or "не указана")+' ₽ · Предложение: '+esc(money(r.offer_kopecks) or "не указано")+' ₽ · '+esc(tender_outcome_text(r))+' · Результат, ₽: '+esc(money(r.award_kopecks) or "не указано")+'</p><p>Подача: '+esc(r.submitted_instant or r.submitted_date or ("подана; дата не указана" if r.submitted else "не зафиксирована"))+' · Решение: '+esc(DEC_TEXT[r.decision])+' · '+esc(HANDOFF[r.handoff_state])+'</p>')
+        out.append('<article class="card" data-scope="'+tender_scope(r)+'" id="tender-'+esc(r.deal_id)+'"><h3>'+esc(r.title)+'</h3><p>'+esc(r.buyer)+' · '+esc(LAW_TEXT.get(r.law,"Режим не указан"))+' · '+esc(r.native_id or r.reported_procedure_id or "Ручная карточка")+'</p><p>НМЦ: '+esc(money(r.nmc_kopecks) or "не указана")+' ₽ · Предложение: '+esc(money(r.offer_kopecks) or "не указано")+' ₽ · '+esc(tender_outcome_text(r))+' · '+('Наша цена результата, ₽: ' if snapshot.ranking_enabled else 'Результат, ₽: ')+esc(money(r.award_kopecks) or "не указано")+'</p><p>Подача: '+esc(r.submitted_instant or r.submitted_date or ("подана; дата не указана" if r.submitted else "не зафиксирована"))+' · Решение: '+esc(DEC_TEXT[r.decision])+' · '+esc(HANDOFF[r.handoff_state])+'</p>')
+        if snapshot.ranking_enabled:out.append(ranking_detail(r,False)+ranking_detail(r,True))
         if analysis_enabled:
             out.append('<p><a href="/registry/analysis?'+esc(urlencode({"deal_id":r.deal_id}))+'">Анализ этой закупки</a></p>')
         for label,url in (("Источник",r.source_url),("ЕИС (ручная)",r.reported_eis_url),("ЭТП (ручная)",r.reported_etp_url)):

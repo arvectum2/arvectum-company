@@ -204,7 +204,7 @@ def handler_for(config,registry_service=None,analysis_service=None,tender_approv
                 except (OSError,ValueError,KeyError,TypeError,AttributeError,RuntimeError,OverflowError):return self.reply(503,b"Analysis unavailable")
             if registry_service is not None and (self.path=="/registry" or self.path.startswith("/registry?")):
                 from tools.company_mc_owner_registry import render_registry,parse_registry_query,FormError
-                try:query=parse_registry_query(self.path.partition("?")[2])
+                try:query=parse_registry_query(self.path.partition("?")[2],ranking_enabled=getattr(registry_service,"ranking_enabled",False) is True)
                 except FormError:return self.reply(400,"Некорректный поиск или сортировка.".encode(),registry=True)
                 if self.command=="HEAD":return self.reply(200,b"",kind="text/html; charset=utf-8",registry=True)
                 try:
@@ -270,7 +270,7 @@ def handler_for(config,registry_service=None,analysis_service=None,tender_approv
                     cmd=parse_analysis(body,analysis_secret,config["owner_login_sha256"],datetime.now(timezone.utc),analysis_service.catalog())
                     result=analysis_service.execute(cmd);req(type(result) is AnalysisResult and result.deal_id==cmd.deal_id and result.analysis_revision>0)
                     return self.reply(303,b"",registry=True,location=PATH+"?"+urlencode({"deal_id":result.deal_id}))
-                result=registry_service.execute(parse_command(body,registry_secret,config["owner_login_sha256"],datetime.now(timezone.utc)))
+                result=registry_service.execute(parse_command(body,registry_secret,config["owner_login_sha256"],datetime.now(timezone.utc),ranking_enabled=getattr(registry_service,"ranking_enabled",False) is True))
                 req(type(result) is RegistryResult and result.revision>0)
                 return self.reply(303,b"",registry=True,redirect=True)
             except FormError as e:
