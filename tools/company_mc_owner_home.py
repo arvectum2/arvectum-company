@@ -69,7 +69,7 @@ def _tender_sections(tender_inputs,now):
     if tender_inputs is None:
         return _unknown_tenders()
     if (type(tender_inputs) is not dict or
-            not set(tender_inputs)<={"dtr_receipt","sibur_shortlist","soap_scope","arvectum_manual","sionika_combined","dtr_active_export","dtr_shadow_status"}):
+            not set(tender_inputs)<={"dtr_receipt","sibur_shortlist","soap_scope","arvectum_manual","sionika_combined","dtr_active_export","dtr_shadow_status","geh_shortlist"}):
         raise ValueError("invalid tender input contract")
     # Separate reviewed module. Source-only builds can render no tender input,
     # but cannot claim a present typed input was used without the real renderer.

@@ -113,10 +113,17 @@ def _url_registry(x,pages):
 def _sibur(value,now):
     base={"schema","state","scope","link_kind","items"}
     req(type(value) is dict and value.get("link_kind")=="OFFICIAL_REGISTRY_PAGE")
-    context=value.get("schema")=="tender.sibur-private-shortlist/2"
-    req(value.get("schema") in ("tender.sibur-private-shortlist/1","tender.sibur-private-shortlist/2"))
-    if context:req(set(value)==base|{"context_kind"} and value["context_kind"]=="ORGANIZER_AS_PUBLISHED_NOT_BUYER")
-    else:req(set(value)==base)
+    schema=value.get("schema")
+    req(schema in ("tender.sibur-private-shortlist/1","tender.sibur-private-shortlist/2","tender.sibur-private-shortlist/3"))
+    lookup=schema=="tender.sibur-private-shortlist/3"
+    context=schema!="tender.sibur-private-shortlist/1"
+    if context:
+        base=base|{"context_kind"}
+        req(value.get("context_kind")=="ORGANIZER_AS_PUBLISHED_NOT_BUYER")
+    if lookup:
+        base=base|{"lookup_kind"}
+        req(value.get("lookup_kind")=="PUBLISHED_PROCEDURE_NUMBER_AND_OPTIONAL_GENERIC_PORTAL")
+    req(set(value)==base)
     req(value["state"] in ("VERIFIED_PUBLIC_SHORTLIST","STALE","UNAVAILABLE"))
     scope=value["scope"];req(type(scope) is dict and scope.get("schema")=="tender.sibur-private-source-slice/2"
        and scope.get("source")=="SIBUR_PUBLIC_LIST" and scope.get("source_only") is True)
@@ -136,10 +143,12 @@ def _sibur(value,now):
     relevant=_count(scope["relevant_unexpired"]); short=_count(scope["shortlist"])
     req(1<=pages<=500 and relevant<=total and short==min(14,relevant))
     items=value["items"]; req(type(items) is list and len(items)==short)
-    out=[]; identities=set()
+    out=[]; identities=set(); numbers=set()
     for row in items:
         keys={"title","url","deadline","deadline_precision","source_time_utc"}
-        req(type(row) is dict and set(row)==(keys|{"organizer_as_published","buyer_as_published","price_as_published"} if context else keys))
+        if context:keys|={"organizer_as_published","buyer_as_published","price_as_published"}
+        if lookup:keys|={"procedure_number_as_published","portal_shortcut_url","portal_shortcut_kind"}
+        req(type(row) is dict and set(row)==keys)
         title=_text(row["title"])
         url=_url_registry(row["url"],pages)
         at=_utc(row["source_time_utc"],evaluated);req(oldest<=at<=seen)
@@ -153,7 +162,16 @@ def _sibur(value,now):
         if context:
             req(row["buyer_as_published"] is None and row["price_as_published"] is None)
             if row["organizer_as_published"] is not None:organizer=_text(row["organizer_as_published"])
-        if expiry>=now:out.append((title,deadline+(" (время не указано)" if precision=="date_only" else " МСК"),url,organizer))
+        number=None;portal=None
+        if lookup:
+            number=row["procedure_number_as_published"]
+            req(type(number) is str and re.fullmatch(r"[0-9]{7}/[0-9]{1,32}",number) is not None and number not in numbers)
+            numbers.add(number)
+            portal=row["portal_shortcut_url"]
+            kind=row["portal_shortcut_kind"]
+            req((portal is None and kind=="UNAVAILABLE") or
+                (type(portal) is str and portal=="https://srm.sibur.ru/" and kind=="OFFICIAL_SRM_PORTAL_NOT_DIRECT_CARD"))
+        if expiry>=now:out.append((title,deadline+(" (время не указано)" if precision=="date_only" else " МСК"),url,organizer,number,portal))
     if now>until or now-evaluated>timedelta(minutes=15):
         return [],None,"Снимок СИБУР устарел; прежние карточки не показаны."
     caption=f"СИБУР: {relevant} релевантных с неистёкшим сроком на {_fmt(evaluated)}. Показано {len(out)} из {short} отобранных; источник {_fmt(seen)}."
@@ -175,10 +193,15 @@ def _sibur_html(value,now):
         content='<p class="amc-muted">'+esc("В проверенном срезе нет открытых отобранных карточек." if known==0 else caption if known is None else "Отобранные позиции больше не открыты; требуется новый срез.")+'</p>'
     else:
         cards=[]
-        for title,deadline,url,organizer in rows:
+        for title,deadline,url,organizer,number,portal in rows:
             org=("Организатор по публикации: "+organizer+"; заказчик не подтверждён.") if organizer else "Источник: СИБУР; заказчик не подтверждён."
+            links='<a href="'+esc(url)+'" rel="noopener noreferrer">Страница официального реестра</a>'
+            if number is not None:
+                links+='<br>Номер процедуры: <strong>'+esc(number)+'</strong>'
+                if portal is not None:
+                    links+='<br><a href="'+esc(portal)+'" rel="noopener noreferrer">Открыть портал СИБУР</a> (поиск по номеру; не прямая карточка)'
             cards.append('<tr><th scope="row">'+esc(title)+'</th><td>'+esc(deadline)+'</td><td>Цена не подтверждена.</td><td>'+esc(org)+
-              '</td><td><a href="'+esc(url)+'" rel="noopener noreferrer">Страница официального реестра</a></td><td>Релевантна, срок не истёк; допуск не проверен</td></tr>')
+              '</td><td>'+links+'</td><td>Релевантна, срок не истёк; допуск не проверен</td></tr>')
         content='<p>'+esc(caption)+'</p>'+_table(("Закупка","Срок","Цена","Заказчик / источник","Ссылка","Фильтр"),"".join(cards))
     return content
 
@@ -268,6 +291,43 @@ def _table(head,rows):
             '</tr></thead><tbody role="rowgroup">'+rendered+'</tbody></table></div>')
 
 
+def _geh_html(value,now):
+    """Separate verified GEH source slice, never an eligibility/market claim."""
+    from tools.company_mc_owner_geh_shortlist import validate_geh_shortlist,RECOVERED,AGE,utc
+    try:v=validate_geh_shortlist(value,now)
+    except (ValueError,KeyError,TypeError,OverflowError,AttributeError):
+        return '<p class="amc-tender-warning">Подтверждённая подборка ГЭХ не предоставлена.</p>'
+    if v["publication_state"]!="ADMITTED":
+        return '<p class="amc-tender-warning">'+esc("Новая публикация ГЭХ не подтверждена. Последний проверенный отчёт "+_fmt(utc(v["generated_at_utc"]))+"; историческая подборка скрыта до подтверждения нового отчёта.")+'</p>'
+    out=[];research=[];expired=0;stale=0
+    for r in v["rows"]:
+        if utc(r["deadline_utc"])<=now:expired+=1;continue
+        if now-utc(r["observed_at_utc"])>AGE:stale+=1;continue
+        buyer=esc(r["buyer_as_published"] or "Не опубликован")
+        if r["organizer_as_published"]:buyer+="<br>Организатор: "+esc(r["organizer_as_published"])
+        label="Запрос цен · исследование рынка; не тендер" if r["evidence_status"]=="MARKET_RESEARCH_ONLY" else "Карточка публичного реестра; перепроверить статус"
+        label+=". Наблюдение "+_fmt(utc(r["observed_at_utc"]))+"."
+        title=esc(r["title"])
+        if r["procurement_number_as_published"]:title+="<br>№ "+esc(r["procurement_number_as_published"])
+        row=('<tr><th scope="row">'+title+'</th><td>'+buyer+'</td><td>'+
+            esc(r["price_as_published"] or "Не опубликована")+'</td><td>'+esc(_fmt(utc(r["deadline_utc"])))+
+            '</td><td><a href="'+esc(r["first_party_source_url"])+'" rel="noopener noreferrer">Карточка ЭТП ГПБ</a></td><td>'+esc(label)+'</td></tr>')
+        (research if r["evidence_status"]=="MARKET_RESEARCH_ONLY" else out).append(row)
+    generated=_fmt(utc(v["generated_at_utc"]));c=v["counts"]
+    msg=("В подтверждённом исходном срезе на дату отчёта "+generated+": "+
+         str(c["matching_unexpired"])+" тематических совпадений; исходная подборка "+str(len(v["rows"]))+
+         ". Отображено "+str(len(out))+" карточек и "+str(len(research))+" запросов цен. "+
+         "Охват рынка, условия и право участия, текущий статус не подтверждены.")
+    if v["capture_status"]==RECOVERED:msg+=" Восстановлена проверенная запись прежнего среза; нового сбора это не означает."
+    if expired:msg+=" Истекло по указанным срокам: "+str(expired)+"."
+    if stale:msg+=" Снимок старше 36 часов: "+str(stale)+" не показано."
+    header=("Закупка","Заказчик / источник","Цена","Срок","Официальная ссылка","Фильтр")
+    empty='<p class="amc-tender-warning">Нет отображаемых карточек подтверждённой подборки. Это не означает отсутствие закупок на рынке.</p>'
+    return ('<p class="amc-tender-warning">'+esc(msg)+'</p>'+
+        (_table(header,"".join(out)) if out else empty)+
+        ('<h4>Запросы цен · отдельно</h4>'+_table(header,"".join(research)) if research else ""))
+
+
 def _combined(value,now):
     req(type(value) is dict and set(value)=={"schema","sionika"} and value["schema"]=="tender.owner-status-input/1")
     root=value["sionika"];req(type(root) is dict and set(root)<={"source","last_attempt","last_success"}
@@ -284,7 +344,10 @@ def _combined(value,now):
         start=_utc(row["started_at"],now);when=_utc(row["finished_at"],now);req(start<=when)
         return "Комбинированная попытка СИБУР/ГЭХ заблокирована, "+_fmt(when)+"."
     stamp="started_at" if state=="in_progress" else "completed_at"
-    req(set(row)==base|{stamp});when=_utc(row[stamp],now)
+    optional={"sibur_relevant","geh_relevant"} if state=="completed" else set()
+    req(base|{stamp}<=set(row)<=base|{stamp}|optional)
+    for key in set(row)&optional:_count(row[key])
+    when=_utc(row[stamp],now)
     return "Комбинированная попытка СИБУР/ГЭХ: "+("начата" if state=="in_progress" else "записано завершение")+", "+_fmt(when)+". Полнота не подтверждена."
 
 
@@ -366,7 +429,7 @@ def _shadow_diagnostic(v,archive,now):
     return status,text+" Это не общая выдача рынка."
 
 
-def render_tender_sections(*,dtr_receipt=None,sibur_shortlist=None,soap_scope=None,arvectum_manual=None,sionika_combined=None,dtr_active_export=None,dtr_shadow_status=None,now):
+def render_tender_sections(*,dtr_receipt=None,sibur_shortlist=None,soap_scope=None,arvectum_manual=None,sionika_combined=None,dtr_active_export=None,dtr_shadow_status=None,geh_shortlist=None,now):
     """Pure parent view. No collector, network, eligibility, or market inference."""
     req(type(now) is datetime and now.utcoffset() is not None)
     now=now.astimezone(timezone.utc)
@@ -419,4 +482,5 @@ def render_tender_sections(*,dtr_receipt=None,sibur_shortlist=None,soap_scope=No
     return (style+'<section id="arvectum-tenders"><h2>Закупки · Арвектум</h2><h3>Автоматическая выдача DTR</h3>'+auto+
        _manual_html(arvectum_manual,now)+ '<details class="amc-tender-diagnostics"><summary>Состояние источников и диагностика</summary><p>'+esc(dtr)+'</p><p>'+esc(soap)+'</p>'+('<p>'+esc(active_diagnostic)+'</p>' if active_diagnostic else '')+('<p>'+esc(shadow_diagnostic)+'</p>' if shadow_diagnostic else '')+'</details></section>'+
        '<section id="sionika-tenders"><h2>Закупки · Сионика</h2><h3>СИБУР — отдельная подтверждённая подборка</h3>'+
-       _sibur_html(sibur_shortlist,now)+'<details class="amc-tender-diagnostics"><summary>Ограничения источников</summary><p>Только публичный реестр СИБУР. Полнота рынка, право участия и ГЭХ не подтверждены; совокупное состояние не выводится из этого списка.</p><p>'+esc(combined)+'</p></details></section>')
+       _sibur_html(sibur_shortlist,now)+'<h3>ГЭХ / ЭТП ГПБ — отдельная подтверждённая подборка</h3>'+_geh_html(geh_shortlist,now)+
+       '<details class="amc-tender-diagnostics"><summary>Ограничения источников</summary><p>СИБУР и ГЭХ — независимые наблюдения. Полнота рынка и право участия не подтверждены; совокупное состояние не выводится из этих подборок.</p><p>'+esc(combined)+'</p></details></section>')
