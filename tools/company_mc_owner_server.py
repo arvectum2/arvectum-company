@@ -203,13 +203,14 @@ def handler_for(config,registry_service=None,analysis_service=None,tender_approv
                 except (OSError,ValueError,KeyError,TypeError,AttributeError,RuntimeError,OverflowError,RecursionError):
                     return self.reply(409,"Точное ожидающее подтверждение недоступно. Проверьте ID и срок.".encode(),registry=True)
             if analysis_service is not None and (self.path=="/registry/analysis" or self.path.startswith("/registry/analysis?")):
-                from tools.company_mc_owner_analysis import parse_query,render_page,render_card,AnalysisQuery
+                from tools.company_mc_owner_analysis import parse_query,render_page,render_card,AnalysisQuery,CardView
                 from tools.company_mc_owner_registry import FormError,RegistryConflict
                 try:
-                    specs=analysis_service.catalog();q=parse_query(self.path.partition("?")[2],specs)
+                    specs=analysis_service.catalog();coverage_enabled=getattr(analysis_service,"coverage_enabled",False) is True
+                    q=parse_query(self.path.partition("?")[2],specs,coverage_enabled=coverage_enabled)
                     if self.command=="HEAD":return self.reply(200,b"",kind="text/html; charset=utf-8",registry=True)
-                    if type(q) is AnalysisQuery:body=render_page(analysis_service.search(q),q,specs)
-                    else:body=render_card(analysis_service.get(q),specs,analysis_secret,datetime.now(timezone.utc),
+                    if type(q) is AnalysisQuery:body=render_page(analysis_service.search(q),q,specs,coverage_enabled=coverage_enabled)
+                    else:body=render_card(analysis_service.get(q.deal_id if type(q) is CardView else q),specs,analysis_secret,datetime.now(timezone.utc),view=q.view if type(q) is CardView else "all",
                         mutation_policy=mutation_view(analysis_service),protected=getattr(analysis_service,"protected_mutations_required",False) is True,
                         append_enabled=getattr(analysis_service,"append_enabled",False) is True)
                     return self.reply(200,body.encode(),"text/html; charset=utf-8",registry=True)
