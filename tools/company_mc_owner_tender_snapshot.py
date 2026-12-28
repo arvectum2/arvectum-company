@@ -5,10 +5,11 @@ from pathlib import Path
 from tools.company_mc_owner_server import read_fixed,req,_TENDER_KEYS,_LIMIT
 from tools.company_mc_owner_tenders_view import _dtr,_sibur,_manual,_soap,_combined
 from tools.company_mc_dtr_active_shortlist import validate_projection
+from tools.company_mc_owner_geh_shortlist import validate_geh_shortlist
 from tools.company_mc_dtr_shadow_pointer import validate_display,validate_display_archive
 
 _VALIDATORS={"dtr_receipt":_dtr,"sibur_shortlist":_sibur,"soap_scope":_soap,
-             "arvectum_manual":_manual,"sionika_combined":_combined,"dtr_active_export":validate_projection,"dtr_shadow_status":validate_display}
+             "arvectum_manual":_manual,"sionika_combined":_combined,"dtr_active_export":validate_projection,"dtr_shadow_status":validate_display,"geh_shortlist":validate_geh_shortlist}
 _FILENAME="owner-amc-tenders.json"
 
 
@@ -18,6 +19,7 @@ def _source_clock(key,value):
     elif key=="soap_scope":raw=value["evaluated_at_utc"]
     elif key=="dtr_active_export":raw=value["observed_at_utc"]
     elif key=="arvectum_manual":raw=value["observed_at"]
+    elif key=="geh_shortlist":raw=value["generated_at_utc"]
     else:
         row=value["sionika"].get("last_attempt")
         if row is None:return None
@@ -40,6 +42,19 @@ def _progress(old,new):
                 req(a["last_attempt_status"]==b["last_attempt_status"])
             continue
         at,bt=_source_clock(key,a),_source_clock(key,b)
+        if key=="geh_shortlist":
+            # Retain the immutable last admission through missing/blocked refreshes.
+            # A same-clock replay after a gap cannot announce a new publication.
+            req(bt>=at)
+            plain_a={k:v for k,v in a.items() if k!="publication_state"}
+            plain_b={k:v for k,v in b.items() if k!="publication_state"}
+            if bt==at:
+                req(plain_a==plain_b and not (a["publication_state"]!="ADMITTED" and b["publication_state"]=="ADMITTED"))
+            if b["publication_state"]!="ADMITTED":req(plain_a==plain_b)
+            previous={r["external_id"]:datetime.fromisoformat(r["observed_at_utc"]) for r in a["rows"]}
+            req(all(datetime.fromisoformat(r["observed_at_utc"])>=previous[r["external_id"]]
+                    for r in b["rows"] if r["external_id"] in previous))
+            continue
         if at is not None and bt is not None:
             req(bt>=at and (bt!=at or a==b))
         if key=="dtr_receipt" and a.get("status")==b.get("status")=="OBSERVED":
@@ -60,12 +75,10 @@ def write_tender_inputs(directory,inputs,now):
     req(type(now) is datetime and now.utcoffset() is not None and type(inputs) is dict and set(inputs)<=_TENDER_KEYS)
     now=now.astimezone(timezone.utc)
     for k,v in inputs.items():_VALIDATORS[k](v,now)
+    if "geh_shortlist" in inputs:req(inputs["geh_shortlist"]["publication_state"]=="ADMITTED")
     if "dtr_shadow_status" in inputs:
         validate_display_archive(inputs["dtr_shadow_status"],inputs.get("dtr_active_export"),now)
-    obj={"schema":"company.mc.owner-tender-inputs/1","generated_at_utc":now.isoformat(),
-          "inputs":inputs}
-    b=(json.dumps(obj,ensure_ascii=False,sort_keys=True,separators=(",",":"),allow_nan=False)+"\n").encode("utf-8")
-    req(0<len(b)<=_LIMIT)
+    obj={"schema":"company.mc.owner-tender-inputs/1","generated_at_utc":now.isoformat(),"inputs":dict(inputs)}
     d=Path(directory);req(d.is_absolute() and d.resolve(strict=True)==d)
     fd=os.open(d,os.O_RDONLY|os.O_NOFOLLOW|os.O_DIRECTORY)
     try:
@@ -78,9 +91,15 @@ def write_tender_inputs(directory,inputs,now):
             prior=read_fixed(d,_FILENAME)
             req(type(prior) is dict and set(prior)==set(obj) and prior["schema"]==obj["schema"]
                 and datetime.fromisoformat(prior["generated_at_utc"])<=now)
-            if prior["inputs"]==inputs:return "UNCHANGED"
+            if "geh_shortlist" in prior["inputs"] and "geh_shortlist" not in obj["inputs"]:
+                retained=dict(prior["inputs"]["geh_shortlist"],publication_state="UNAVAILABLE_AFTER_ADMISSION")
+                validate_geh_shortlist(retained,now)
+                obj["inputs"]["geh_shortlist"]=retained
+            if prior["inputs"]==obj["inputs"]:return "UNCHANGED"
             req(datetime.fromisoformat(prior["generated_at_utc"])<now)
-            _progress(prior["inputs"],inputs)
+            _progress(prior["inputs"],obj["inputs"])
+        b=(json.dumps(obj,ensure_ascii=False,sort_keys=True,separators=(",",":"),allow_nan=False)+"\n").encode("utf-8")
+        req(0<len(b)<=_LIMIT)
         tfd,tmp=tempfile.mkstemp(prefix=".owner-amc-tenders-",dir=d)
         try:
             with os.fdopen(tfd,"wb") as f:f.write(b);f.flush();os.fsync(f.fileno())

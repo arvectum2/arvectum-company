@@ -66,3 +66,75 @@ class TenderView(unittest.TestCase):
  def test_expired_sibur_not_displayed(self):
     s=sibur();s["items"][0]["deadline"]="27.12.2026 12:59:00"
     self.assertNotIn("alert(1)",render_tender_sections(sibur_shortlist=s,now=T))
+
+class SiburLookupV3(unittest.TestCase):
+ def v3(self):
+    s=sibur();s["schema"]="tender.sibur-private-shortlist/3"
+    s["context_kind"]="ORGANIZER_AS_PUBLISHED_NOT_BUYER"
+    s["lookup_kind"]="PUBLISHED_PROCEDURE_NUMBER_AND_OPTIONAL_GENERIC_PORTAL"
+    s["items"][0].update(organizer_as_published="Организатор из источника",
+       buyer_as_published=None,price_as_published=None,procedure_number_as_published="0012345/890",
+       portal_shortcut_url="https://srm.sibur.ru/",portal_shortcut_kind="OFFICIAL_SRM_PORTAL_NOT_DIRECT_CARD")
+    return s
+ def render(self,s,now=T):return render_tender_sections(sibur_shortlist=s,now=now)
+ def assert_hidden(self,s):
+    v=self.render(s);self.assertNotIn("alert(1)",v);self.assertNotIn("https://srm.sibur.ru",v)
+    self.assertIn("подборка СИБУР не подтверждена",v)
+ def test_v3_real_lookup_labels_and_mobile(self):
+    v=self.render(self.v3())
+    self.assertIn("Номер процедуры: <strong>0012345/890</strong>",v)
+    self.assertIn('href="https://srm.sibur.ru/" rel="noopener noreferrer">Открыть портал СИБУР</a> (поиск по номеру; не прямая карточка)',v)
+    self.assertIn("Страница официального реестра",v)
+    self.assertIn('data-amc-field="link"',v)
+    self.assertIn("Организатор из источника",v)
+    self.assertIn("заказчик не подтверждён",v)
+    self.assertIn("Цена не подтверждена",v)
+    self.assertIn("допуск не проверен",v)
+    self.assertNotIn("href=\"https://srm.sibur.ru/0012345",v)
+ def test_v3_null_shortcut_preserves_registry_and_number(self):
+    s=self.v3();s["items"][0].update(portal_shortcut_url=None,portal_shortcut_kind="UNAVAILABLE")
+    v=self.render(s);self.assertIn("0012345/890",v);self.assertIn("Страница официального реестра",v)
+    self.assertNotIn("Открыть портал СИБУР",v)
+ def test_v3_wrong_hrefs_and_kind_hide(self):
+    for u in ("https://srm.sibur.ru","https://srm.sibur.ru/0012345/890","https://srm.sibur.ru/?id=1",
+              "https://srm.sibur.ru/#lookup","https://srm.sibur.ru.evil/","https://SRM.sibur.ru/",
+              " https://srm.sibur.ru/","https://srm.sibur.ru/%2e","javascript:alert(42)","https://srm.sibur.ru:443/"):
+       with self.subTest(u=u):
+          s=self.v3();s["items"][0]["portal_shortcut_url"]=u;self.assert_hidden(s)
+    for url,kind in ((None,"OFFICIAL_SRM_PORTAL_NOT_DIRECT_CARD"),("https://srm.sibur.ru/","UNAVAILABLE"),
+                    ("https://srm.sibur.ru/","DIRECT_CARD")):
+       s=self.v3();s["items"][0].update(portal_shortcut_url=url,portal_shortcut_kind=kind);self.assert_hidden(s)
+ def test_v3_invalid_missing_duplicate_number_never_cards(self):
+    for n in (None,1234,"0012345/","0012345/89/0","0012345/89\u202e","0012345/89 ","0012345/９","0012345/"+"1"*33):
+       with self.subTest(n=n):
+          s=self.v3();s["items"][0]["procedure_number_as_published"]=n;self.assert_hidden(s)
+    s=self.v3();del s["items"][0]["procedure_number_as_published"];self.assert_hidden(s)
+    s=self.v3();s["items"].append(dict(s["items"][0],title="Другой заголовок"))
+    s["scope"].update(shortlist=2,relevant_unexpired=2);self.assert_hidden(s)
+ def test_v3_strict_envelope_and_v2_backward_compatibility(self):
+    for k in ("lookup_kind","context_kind"):
+       s=self.v3();del s[k];self.assert_hidden(s)
+    s=self.v3();s["extra"]=True;self.assert_hidden(s)
+    s=self.v3();s["items"][0]["extra"]=True;self.assert_hidden(s)
+    s=self.v3();s["schema"]="tender.sibur-private-shortlist/2";del s["lookup_kind"]
+    for k in ("procedure_number_as_published","portal_shortcut_url","portal_shortcut_kind"):del s["items"][0][k]
+    v=self.render(s);self.assertIn("Организатор из источника",v);self.assertNotIn("Номер процедуры:",v)
+    s["items"][0]["procedure_number_as_published"]="0012345/890";self.assert_hidden(s)
+    self.assertNotIn("Номер процедуры:",self.render(sibur()))
+ def test_v3_stale_unavailable_and_expired_never_display_lookup(self):
+    v=self.render(self.v3(),T+timedelta(minutes=16));self.assertNotIn("0012345/890",v);self.assertIn("устарел",v)
+    for state in ("STALE","UNAVAILABLE"):
+       s=self.v3();s.update(state=state,items=None)
+       v=self.render(s);self.assertNotIn("0012345/890",v);self.assertNotIn("Открыть портал СИБУР",v)
+    s=self.v3();s["items"][0]["deadline"]="27.12.2026 12:59:00"
+    v=self.render(s);self.assertNotIn("0012345/890",v);self.assertNotIn("Открыть портал СИБУР",v)
+ def test_v3_fourteen_frozen_rows_and_no_extra_link(self):
+    s=self.v3();s["scope"].update(shortlist=14,relevant_unexpired=45)
+    s["items"]=[dict(s["items"][0],title="Контрольная позиция "+str(i),procedure_number_as_published="0012345/"+str(i))
+                for i in range(14)]
+    v=self.render(s)
+    self.assertIn("Показано 14 из 14",v)
+    self.assertEqual(v.count("Номер процедуры:"),14)
+    self.assertEqual(v.count("Страница официального реестра"),14)
+    self.assertEqual(v.count('href="https://srm.sibur.ru/"'),14)
+    self.assertEqual(v.count('<th scope="row" role="rowheader">'),14)
