@@ -138,14 +138,20 @@ def read_owner_body(config,now):
                            roadmap_tasks=roadmap,roadmap_unavailable=roadmap_unavailable,now=now).encode("utf-8")
 
 
-def handler_for(config,registry_service=None):
+def handler_for(config,registry_service=None,analysis_service=None):
     """Authenticate exact private proxy identity before any source access."""
     # Optional explicit embedding boundary only. CLI cannot configure a writer.
     registry_secret=os.urandom(32) if registry_service is not None else None
+    if analysis_service is not None:
+        from tools.company_mc_owner_registry_bridge import OwnerBinding
+        req(registry_service is not None and type(analysis_service.binding) is OwnerBinding
+            and type(registry_service.binding) is OwnerBinding and analysis_service.binding==registry_service.binding
+            and analysis_service.binding.owner_identity_sha256==config["owner_login_sha256"])
+    analysis_secret=os.urandom(32) if analysis_service is not None else None
     class Owner(BaseHTTPRequestHandler):
         server_version="AMC";sys_version=""
         def log_message(self,*args):pass
-        def reply(self,code,body=b"",kind="text/plain; charset=utf-8",*,registry=False,redirect=False):
+        def reply(self,code,body=b"",kind="text/plain; charset=utf-8",*,registry=False,redirect=False,location=None):
             self.send_response(code)
             self.send_header("Content-Type",kind)
             if self.command!="HEAD":self.send_header("Content-Length",str(len(body)))
@@ -155,15 +161,29 @@ def handler_for(config,registry_service=None):
             self.send_header("Referrer-Policy","no-referrer")
             self.send_header("Content-Security-Policy",_CSP.replace("form-action 'none'","form-action 'self'") if registry else _CSP)
             if redirect:self.send_header("Location","/registry")
+            if location is not None:self.send_header("Location",location)
             self.end_headers()
             if self.command!="HEAD":self.wfile.write(body)
         def do_GET(self):
             if not authorized(self.headers,config):return self.reply(403,b"Owner access required")
+            if analysis_service is not None and (self.path=="/registry/analysis" or self.path.startswith("/registry/analysis?")):
+                from tools.company_mc_owner_analysis import parse_query,render_page,render_card,AnalysisQuery
+                from tools.company_mc_owner_registry import FormError
+                try:
+                    specs=analysis_service.catalog();q=parse_query(self.path.partition("?")[2],specs)
+                    if self.command=="HEAD":return self.reply(200,b"",kind="text/html; charset=utf-8",registry=True)
+                    if type(q) is AnalysisQuery:body=render_page(analysis_service.search(q),q,specs)
+                    else:body=render_card(analysis_service.get(q),specs,analysis_secret,datetime.now(timezone.utc))
+                    return self.reply(200,body.encode(),"text/html; charset=utf-8",registry=True)
+                except FormError:return self.reply(400,"Некорректный фильтр. Откройте /registry/analysis.".encode(),registry=True)
+                except (OSError,ValueError,KeyError,TypeError,AttributeError,RuntimeError,OverflowError):return self.reply(503,b"Analysis unavailable")
             if self.path=="/registry" and registry_service is not None:
                 if self.command=="HEAD":return self.reply(200,b"",kind="text/html; charset=utf-8",registry=True)
                 from tools.company_mc_owner_registry import render_registry
                 try:
                     body=render_registry(registry_service.snapshot(),registry_secret,datetime.now(timezone.utc)).encode("utf-8")
+                    if analysis_service is not None:
+                        marker=b'<main>';req(body.count(marker)==1);body=body.replace(marker,marker+b'<p><a href="/registry/analysis">'+ "Анализ закупок: поля и фильтры".encode()+b'</a></p>',1)
                     return self.reply(200,body,"text/html; charset=utf-8",registry=True)
                 except (OSError,ValueError,KeyError,TypeError,AttributeError,RuntimeError,OverflowError):
                     return self.reply(503,b"Registry unavailable")
@@ -182,7 +202,8 @@ def handler_for(config,registry_service=None):
         def do_POST(self):
             if registry_service is None:return self.reply(405,b"Read only")
             if not authorized(self.headers,config):return self.reply(403,b"Owner access required")
-            if self.path!="/registry":return self.reply(405,b"Read only")
+            is_analysis=self.path=="/registry/analysis" and analysis_service is not None
+            if self.path!="/registry" and not is_analysis:return self.reply(405,b"Read only")
             # Browser-origin and CSRF checks before any mutation/service call.
             if self.headers.get_all("Origin",[])!=["https://"+config["host"]]:return self.reply(403,b"Origin required")
             if self.headers.get_all("Transfer-Encoding",[]):return self.reply(400,b"Invalid request")
@@ -197,6 +218,12 @@ def handler_for(config,registry_service=None):
                 self.connection.settimeout(5)
                 body=self.rfile.read(length)
                 req(len(body)==length)
+                if is_analysis:
+                    from tools.company_mc_owner_analysis import parse_command as parse_analysis,AnalysisResult,PATH
+                    from urllib.parse import urlencode
+                    cmd=parse_analysis(body,analysis_secret,config["owner_login_sha256"],datetime.now(timezone.utc),analysis_service.catalog())
+                    result=analysis_service.execute(cmd);req(type(result) is AnalysisResult and result.deal_id==cmd.deal_id and result.analysis_revision>0)
+                    return self.reply(303,b"",registry=True,location=PATH+"?"+urlencode({"deal_id":result.deal_id}))
                 result=registry_service.execute(parse_command(body,registry_secret,config["owner_login_sha256"],datetime.now(timezone.utc)))
                 req(type(result) is RegistryResult and result.revision>0)
                 return self.reply(303,b"",registry=True,redirect=True)
