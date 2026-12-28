@@ -7,7 +7,7 @@ This module is not mounted by the existing owner server.
 """
 from dataclasses import dataclass
 from html import escape
-import re
+import re,json,hashlib
 from uuid import UUID
 
 SAFE_ID=re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
@@ -20,6 +20,7 @@ APPEND_SCOPES={
     "tender_analysis_add_unknown":("analysis","analysis",("FILL_MISSING","NO_CHANGE")),
 }
 MISSING_FIELDS=frozenset(("customer_name","source_url","reported_etp_url","reported_eis_url","reported_source","nmc_kopecks","notes"))
+CREATE_FIELDS=frozenset(("title","customer_name","law","reported_procedure_id","source_url","reported_source","reported_etp_url","reported_eis_url","service_kind","nmc_kopecks","notes"))
 APPEND_KEYS=frozenset(("stream","deal_id","committed_revision","event_ids","event_pins","changed_fields","replayed","tender",
     "current_revision","committed_revision_is_current","no_change","change_kind","before_revision","after_revision","preimage_backup"))
 
@@ -58,6 +59,7 @@ class AppendExpectation:
     before_revision:int
     deal_id:str|None=None
     requested_fields:tuple[object,...]=()
+    create_values:tuple[tuple[str,object],...]=()
 
 @dataclass(frozen=True)
 class MutationPolicyView:
@@ -97,6 +99,28 @@ def _analysis_key(raw):
     if item is not None and not safe_id(item):return None
     return raw["field_id"],item
 
+def _create_projection(expected):
+    if type(expected.create_values) is not tuple or len(expected.create_values)!=len(CREATE_FIELDS):return None
+    if not all(type(x) is tuple and len(x)==2 and type(x[0]) is str for x in expected.create_values):return None
+    values=dict(expected.create_values)
+    if set(values)!=CREATE_FIELDS:return None
+    required=("title","law","reported_procedure_id","source_url","service_kind")
+    if not all(type(values[k]) is str and bool(values[k]) for k in required):return None
+    if values["law"] not in ("44","223","OTHER","UNKNOWN") or values["service_kind"] not in ("WEB_MAINTENANCE","OTHER","UNKNOWN"):return None
+    if any(v is not None and type(v) is not str for k,v in values.items() if k!="nmc_kopecks"):return None
+    price=values["nmc_kopecks"]
+    if price is not None and (type(price) is not int or not 1<=price<=10**15):return None
+    number=values["reported_procedure_id"]
+    manual="chat:"+hashlib.sha256(json.dumps(["number",number],ensure_ascii=False,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+    identity={"manual_id":manual,"authority_id":None,"namespace":None,"native_id":None,"lot_id":None,"lot_confirmed":False}
+    fixed={"archived":False,"currency":"RUB","handoffs":[],"identity":identity,"native_workflow_status":"NEW",
+          "owner_decision":"UNDECIDED","owner_outcome":"PENDING","source":"OWNER_REPORTED","submitted":False}
+    nulls=("award_kopecks","competitor_winner_evidence","competitor_winner_kopecks","complaint_status","legacy_origin",
+           "offer_kopecks","outcome_at_utc","outcome_date","owner_place","owner_place_evidence","reported_contract_kopecks",
+           "reported_contract_state","reported_lot","submitted_at_utc","submitted_date")
+    initial={**fixed,**values,**{k:None for k in nulls}}
+    return initial,{k for k,v in initial.items() if v is not None}
+
 def from_domain_append_readback(payload,*,expected):
     """Adapt only the trusted exact append invocation's current readback.
 
@@ -106,14 +130,16 @@ def from_domain_append_readback(payload,*,expected):
     """
     if type(expected) is not AppendExpectation or type(expected.operation) is not str or expected.operation not in APPEND_SCOPES:return None
     if (type(expected.correlation_id) is not str or not CORRELATION.fullmatch(expected.correlation_id)
-        or expected.organization_id not in ("arvectum","sionika")
+        or expected.organization_id!="arvectum"
         or type(expected.before_revision) is not int or expected.before_revision<0
         or type(expected.requested_fields) is not tuple):return None
     record_kind,stream,kinds=APPEND_SCOPES[expected.operation]
     create=expected.operation=="tender_create_append_only"
     if create:
         if expected.deal_id is not None or expected.before_revision!=0 or expected.requested_fields:return None
-    elif not safe_id(expected.deal_id):return None
+        created=_create_projection(expected)
+        if created is None:return None
+    elif not safe_id(expected.deal_id) or expected.create_values:return None
     if type(payload) is not dict or set(payload)!={"schema","operation","correlation_id","state","data"}:return None
     if (payload["schema"]!="tender.owner-chat-service/1" or payload["operation"]!=expected.operation
         or payload["correlation_id"]!=expected.correlation_id or type(payload["data"]) is not dict):return None
@@ -140,8 +166,12 @@ def from_domain_append_readback(payload,*,expected):
             if not expected.requested_fields or not all(type(k) is str and k in MISSING_FIELDS for k in expected.requested_fields):return None
             if len(set(expected.requested_fields))!=len(expected.requested_fields):return None
             if kind!="NO_CHANGE" and set(changed)!=set(expected.requested_fields):return None
-        elif tender["revision"]==1 and (tender.get("submitted") is not False or tender.get("owner_decision")!="UNDECIDED"
-            or tender.get("owner_outcome")!="PENDING" or tender.get("handoffs")!=[]):return None
+        else:
+            initial,change_set=created
+            if (set(changed)!=change_set or type(tender.get("identity")) is not dict or tender["identity"]!=initial["identity"]
+                or tender["identity"].get("lot_confirmed") is not False):return None
+            if tender["revision"]==1:
+                if not all(k in tender and type(tender[k]) is type(v) and tender[k]==v for k,v in initial.items()):return None
     else:
         card=d["analysis"]
         if type(card) is not dict or card.get("deal_id")!=d["deal_id"]:return None
@@ -151,6 +181,11 @@ def from_domain_append_readback(payload,*,expected):
         requested=tuple(_analysis_key(x) for x in expected.requested_fields)
         if any(k is None for k in keys+requested) or len(set(keys))!=len(keys) or len(set(requested))!=len(requested):return None
         if not set(keys)<=set(requested) or kind!="NO_CHANGE" and len(keys)!=len(ids):return None
+        if d["committed_revision_is_current"]:
+            rows=card.get("fields")
+            if type(rows) is not list or len(rows)>5000:return None
+            addresses=tuple(_analysis_key({k:f.get(k) for k in ("field_id","item_id")}) if type(f) is dict and {"field_id","item_id"}<=set(f) else None for f in rows)
+            if any(x is None for x in addresses) or len(set(addresses))!=len(addresses) or not set(requested)<=set(addresses):return None
     r=MutationReadback(record_kind,d["deal_id"],kind,payload["state"],d["before_revision"],d["after_revision"],
         d["current_revision"],tuple(ids),tuple(pins),preimage_backup_state="NOT_REQUIRED",replayed=d["replayed"])
     if not _revisions(r) or not _events(r):return None
