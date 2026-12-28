@@ -37,6 +37,6 @@ class V12Types(unittest.TestCase):
                self.spec("economics.profit_estimate","MONEY"))
         card=A.AnalysisCard("fixture-1","Fixture","",0,())
         h=A.render_card(card,specs,b"x"*32,datetime.now(timezone.utc))
-        self.assertIn("Позиции не установлены (UNKNOWN)",h);self.assertIn("ничего не отправляется автоматически",h)
+        self.assertIn("Позиции не установлены. Это не означает их отсутствие в документации.",h);self.assertIn("ничего не отправляется автоматически",h)
         self.assertIn("не меняют решение",h);self.assertIn("Расчёт / рекомендация AI",h)
 if __name__=="__main__":unittest.main()
