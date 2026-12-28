@@ -51,7 +51,7 @@ class Forms(HTMLParser):
         super().__init__();self.forms=[];self.form=None;self.feed(b.decode())
     def handle_starttag(self,tag,attrs):
         a=dict(attrs)
-        if tag=="form":self.form={};self.forms.append(self.form)
+        if tag=="form" and a.get("method")=="post":self.form={};self.forms.append(self.form)
         if tag=="input" and self.form is not None and a.get("type")=="hidden":self.form[a["name"]]=a["value"]
     def handle_endtag(self,tag):
         if tag=="form":self.form=None
@@ -90,6 +90,28 @@ class RegistryUI(unittest.TestCase):
         rr=self.form("tender","RESTORE",rid);self.assertEqual(self.post(rr,dict(reason="Возврат",attest="1"))["code"],303)
         self.assertEqual(len(self.service.history),7);self.assertEqual(len(self.service.c),1)
         _,html=self.req();self.assertIn("История изменений".encode(),html);self.assertIn("Открыть подготовку договора".encode(),html)
+    def test_search_and_full_cohort_sort_read_only(self):
+        rows=(R.TenderCard("id-z",1,"Тест Север","Клиент",reported_procedure_id="TEST-1",nmc_kopecks=200),
+              R.TenderCard("id-a",1,"Тест Юг","Клиент",reported_procedure_id="TEST-2",nmc_kopecks=200),
+              R.TenderCard("id-b",1,"Тест Юг","Клиент",reported_procedure_id="TEST-3",nmc_kopecks=100),
+              R.TenderCard("id-u",1,"Нет суммы","Иной",archived=True))
+        self.service.t={r.deal_id:r for r in rows}
+        asc=R.registry_tender_rows(rows,R.parse_registry_query("sort=nmc"))
+        desc=R.registry_tender_rows(rows,R.parse_registry_query("sort=nmc&direction=desc"))
+        self.assertEqual([r.deal_id for r in asc],["id-b","id-a","id-z","id-u"])
+        self.assertEqual([r.deal_id for r in desc],["id-a","id-z","id-b","id-u"])
+        h,b=self.req(path="/registry?"+urlencode({"q":"тест юг","sort":"nmc","direction":"desc","archive":"active"}))
+        self.assertEqual(h["code"],200);self.assertIn(b'id="tender-id-a"',b);self.assertIn(b'id="tender-id-b"',b)
+        self.assertNotIn(b'id="tender-id-z"',b);self.assertTrue(b.index(b'id="tender-id-a"')<b.index(b'id="tender-id-b"'))
+        self.assertIn("Найдено 2 из 4".encode(),b)
+        h,b=self.req(path="/registry?archive=archived");self.assertIn(b'id="tender-id-u"',b);self.assertNotIn(b'id="tender-id-a"',b)
+        reads=self.service.reads
+        for path in ("/registry?sort=nmc&sort=offer","/registry?q=%FF","/registry?organization=sionika","/registry?sort=bogus"):
+            self.assertEqual(self.req(path=path)[0]["code"],400)
+        self.assertEqual(self.req(path="/registry?sort=nmc",auth=False)[0]["code"],403)
+        self.assertEqual(self.service.reads,reads);self.assertEqual(self.service.calls,[])
+        html=R.render_registry(self.service.snapshot(),b"x"*32,__import__("datetime").datetime.now(__import__("datetime").timezone.utc),analysis_enabled=True)
+        self.assertIn('href="/registry/analysis?deal_id=id-a"',html)
     def test_auth_origin_csrf_and_expired_or_duplicate_no_mutation(self):
         h,_=self.req(auth=False);self.assertEqual(h["code"],403);self.assertEqual(self.service.reads,0)
         f=self.form("tender","CREATE");v=dict(title="Тест",buyer="Тест",source="",law="UNKNOWN",reported_procedure_id="",service_kind="UNKNOWN",lot_id="",source_url="",reported_eis_url="",reported_etp_url="",nmc="",notes="",complaint_status="")

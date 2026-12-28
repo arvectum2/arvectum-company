@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import datetime,timezone
 from typing import Protocol,Mapping
 import hashlib,hmac,html,re,secrets
-from urllib.parse import parse_qsl,urlsplit
+from urllib.parse import parse_qsl,urlsplit,urlencode
 
 MAX_BODY=16384
 TOKEN_SECONDS=900
@@ -98,6 +98,10 @@ class TenderCard:
     notes:str=""
     complaint_status:str=""
     history:tuple[RegistryEvent,...]=()
+    native_authority_id:str=""
+    native_namespace:str=""
+    native_lot_id:str|None=None
+    native_lot_confirmed:bool=False
 @dataclass(frozen=True)
 class ContractCard:
     contract_id:str
@@ -126,6 +130,71 @@ class RegistrySnapshot:
     synthetic:bool=False
     contract_writable:bool=True
     projection_notice:str|None=None
+@dataclass(frozen=True)
+class RegistryQuery:
+    search:str=""
+    sort:str="default"
+    direction:str="asc"
+    archive:str="all"
+
+REGISTRY_SORTS={"default":"Исходный порядок","title":"Название","buyer":"Заказчик",
+    "procedure":"Номер процедуры","nmc":"НМЦ","offer":"Предложение","award":"Цена результата",
+    "submitted_date":"Дата подачи (по дню)","outcome_date":"Дата результата (по дню)",
+    "decision":"Решение владельца","outcome":"Результат"}
+REGISTRY_DIRECTIONS={"asc":"По возрастанию","desc":"По убыванию"}
+REGISTRY_ARCHIVE={"all":"Включая архив","active":"Только активные карточки","archived":"Только архив"}
+
+def parse_registry_query(raw):
+    """Read-only strict query; never accept organization or mutation fields."""
+    need(type(raw) is str and len(raw.encode("utf-8"))<=2048 and not re.search(r"%(?![0-9a-fA-F]{2})",raw))
+    try:pairs=parse_qsl(raw,keep_blank_values=True,strict_parsing=True,encoding="utf-8",errors="strict",max_num_fields=4) if raw else []
+    except (ValueError,UnicodeError):raise FormError("Некорректный поиск или сортировка.") from None
+    f=dict(pairs);need(len(f)==len(pairs) and set(f)<={"q","sort","direction","archive"})
+    q=text(f.get("q",""),256);need(all(c.isprintable() for c in q))
+    query=RegistryQuery(q,f.get("sort","default"),f.get("direction","asc"),f.get("archive","all"))
+    need(query.sort in REGISTRY_SORTS and query.direction in REGISTRY_DIRECTIONS and query.archive in REGISTRY_ARCHIVE)
+    return query
+
+def registry_tender_rows(rows,query):
+    """Search and sort the complete admitted owner cohort; missing last in both directions.
+
+    Dates are ordered by the reported calendar day, not by an invented time.
+    Monetary values are the actual RUB minor units, not formatted strings.
+    """
+    need(type(query) is RegistryQuery and type(rows) is tuple and len(rows)<=1000)
+    need(query.sort in REGISTRY_SORTS and query.direction in REGISTRY_DIRECTIONS and query.archive in REGISTRY_ARCHIVE)
+    terms=query.search.casefold().split()
+    matched=[]
+    for r in rows:
+        need(type(r) is TenderCard)
+        archived=bool(r.archived or r.archive_date)
+        if (query.archive=="active" and archived) or (query.archive=="archived" and not archived):continue
+        hay=" ".join(x or "" for x in (r.title,r.buyer,r.deal_id,r.native_id,r.native_authority_id,r.native_namespace,
+            r.native_lot_id,r.reported_procedure_id,r.lot_id,r.source,r.source_url,r.reported_eis_url,r.reported_etp_url)).casefold()
+        if all(term in hay for term in terms):matched.append(r)
+    if query.sort=="default":return tuple(matched)
+    def day(raw):
+        if not raw:return None
+        try:return datetime.fromisoformat(raw).date().isoformat()
+        except ValueError:raise FormError("Некорректная дата карточки.") from None
+    def key(r):
+        field=query.sort
+        if field in ("nmc","offer","award"):
+            v=getattr(r,field+"_kopecks");need(v is None or type(v) is int and v>=0);return v
+        if field=="submitted_date":return day(r.submitted_date or r.submitted_instant)
+        if field=="outcome_date":return day(r.outcome_date or r.outcome_instant)
+        if field=="procedure":v=r.native_id or r.reported_procedure_id
+        elif field=="decision":v=DEC_TEXT[r.decision]
+        elif field=="outcome":v=tender_outcome_text(r)
+        else:v=getattr(r,field)
+        return v.casefold() if v else None
+    known=[];unknown=[]
+    for r in sorted(matched,key=lambda r:r.deal_id):
+        k=key(r)
+        (unknown if k is None else known).append((k,r))
+    known.sort(key=lambda pair:pair[0],reverse=query.direction=="desc")
+    return tuple(r for _,r in known+unknown)
+
 @dataclass(frozen=True)
 class RegistryCommand:
     entity:str
@@ -253,7 +322,7 @@ def tender_filter_controls(rows):
         out.append('<input class="registry-filter" type="radio" name="registry-filter" id="registry-'+k+'"'+(' checked' if k=="all" else '')+'><label class="registry-filter-label" for="registry-'+k+'">'+esc(label)+' ('+str(count)+')</label>')
     return ''.join(out)+'<div class="registry-cards">'
 
-def render_registry(snapshot,secret,now):
+def render_registry(snapshot,secret,now,*,query=None,analysis_enabled=False):
     need(type(snapshot) is RegistrySnapshot and type(snapshot.synthetic) is bool and len(snapshot.tenders)<=1000 and len(snapshot.contracts)<=1000)
     contract_ids={r.contract_id for r in snapshot.contracts if type(r) is ContractCard}
     def form(entity,action,record_id,rev,body,button):
@@ -279,16 +348,28 @@ def render_registry(snapshot,secret,now):
         out.append('<p>Изменение сохранено в базе. Обновление панели AWM пока не подтверждено; запись остаётся в реестре.</p>')
     out.append('</header><main><section id="tenders"><h2>Мои заявки</h2><p>Ручной реестр участия. Автоматическая выдача DTR не меняет эти статусы.</p><div class="card"><details><summary>Добавить закупку</summary>'+form("tender","CREATE","",0,tender_fields(),"Добавить")+'</details></div>')
     need(all(type(r) is TenderCard and type(r.submitted) is bool for r in snapshot.tenders))
-    out.append(tender_filter_controls(snapshot.tenders))
-    for r in snapshot.tenders:
+    query=RegistryQuery() if query is None else query
+    rows=registry_tender_rows(snapshot.tenders,query)
+    out.append('<form method="get" action="/registry"><div class="fields">'+input_field("q","Поиск: название, заказчик, номер, лот",query.search)+
+        select("sort","Сортировать",REGISTRY_SORTS,query.sort)+select("direction","Порядок",REGISTRY_DIRECTIONS,query.direction)+
+        select("archive","Архив",REGISTRY_ARCHIVE,query.archive)+'</div><button type="submit">Найти и сортировать</button> <a href="/registry">Сбросить</a></form>')
+    out.append('<p class="muted">Найдено '+str(len(rows))+' из '+str(len(snapshot.tenders))+' карточек полного реестра. Неуказанные значения сортируются в конец.</p>')
+    out.append(tender_filter_controls(rows))
+    for r in rows:
         need(type(r) is TenderCard and ID.fullmatch(r.deal_id) and type(r.revision) is int and r.revision>0 and r.decision in DEC_TEXT and r.outcome in OUT_TEXT and r.handoff_state in HANDOFF)
-        out.append('<article class="card" data-scope="'+tender_scope(r)+'"><h3>'+esc(r.title)+'</h3><p>'+esc(r.buyer)+' · '+esc(LAW_TEXT.get(r.law,"Режим не указан"))+' · '+esc(r.native_id or r.reported_procedure_id or "Ручная карточка")+'</p><p>НМЦ: '+esc(money(r.nmc_kopecks) or "не указана")+' ₽ · Предложение: '+esc(money(r.offer_kopecks) or "не указано")+' ₽ · '+esc(tender_outcome_text(r))+' · Результат, ₽: '+esc(money(r.award_kopecks) or "не указано")+'</p><p>Подача: '+esc(r.submitted_instant or r.submitted_date or ("подана; дата не указана" if r.submitted else "не зафиксирована"))+' · Решение: '+esc(DEC_TEXT[r.decision])+' · '+esc(HANDOFF[r.handoff_state])+'</p>')
+        out.append('<article class="card" data-scope="'+tender_scope(r)+'" id="tender-'+esc(r.deal_id)+'"><h3>'+esc(r.title)+'</h3><p>'+esc(r.buyer)+' · '+esc(LAW_TEXT.get(r.law,"Режим не указан"))+' · '+esc(r.native_id or r.reported_procedure_id or "Ручная карточка")+'</p><p>НМЦ: '+esc(money(r.nmc_kopecks) or "не указана")+' ₽ · Предложение: '+esc(money(r.offer_kopecks) or "не указано")+' ₽ · '+esc(tender_outcome_text(r))+' · Результат, ₽: '+esc(money(r.award_kopecks) or "не указано")+'</p><p>Подача: '+esc(r.submitted_instant or r.submitted_date or ("подана; дата не указана" if r.submitted else "не зафиксирована"))+' · Решение: '+esc(DEC_TEXT[r.decision])+' · '+esc(HANDOFF[r.handoff_state])+'</p>')
+        if analysis_enabled:
+            out.append('<p><a href="/registry/analysis?'+esc(urlencode({"deal_id":r.deal_id}))+'">Анализ этой закупки</a></p>')
         for label,url in (("Источник",r.source_url),("ЕИС (ручная)",r.reported_eis_url),("ЭТП (ручная)",r.reported_etp_url)):
             if url:
                 try:u=safe_url(url)
                 except (FormError,ValueError):u=None
                 if u:out.append('<p><a rel="noopener noreferrer" href="'+esc(u)+'">'+esc(label)+'</a></p>')
         if r.handoff_contract_id in contract_ids:out.append('<p><a href="#contract-'+esc(r.handoff_contract_id)+'">Открыть подготовку договора</a></p>')
+        if r.native_lot_confirmed:
+            need(bool(r.native_authority_id and r.native_namespace and r.native_id))
+            out.append('<p>Подтверждённая идентичность: '+esc(r.native_authority_id)+' / '+esc(r.native_namespace)+
+                ' · лот: '+esc(r.native_lot_id if r.native_lot_id is not None else "без лота")+'.</p>')
         if r.source or r.lot_id:out.append('<p>Источник / лот (ручные отметки): '+esc(r.source or "не указан")+' · '+esc(r.lot_id or "не указан")+'</p>')
         if r.reported_contract_state:out.append('<p>Историческая отметка владельца о договоре: '+esc({"SIGNED":"подписан","EXECUTION":"исполнение"}.get(r.reported_contract_state,"не подтверждено"))+' · сумма: '+esc(money(r.reported_contract_kopecks) or "не указана")+' ₽. Это не фактическая карточка AWM.</p>')
         if r.complaint_status:out.append('<p>Жалоба (ручная отметка): '+esc(r.complaint_status)+'</p>')

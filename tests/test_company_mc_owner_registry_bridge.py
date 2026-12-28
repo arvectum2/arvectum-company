@@ -1,6 +1,6 @@
 """Adapter boundary tests; actual domain replay separately uses pinned native sources."""
 import unittest
-from tools.company_mc_owner_registry import RegistryCommand,FormError,render_registry
+from tools.company_mc_owner_registry import RegistryCommand,FormError,render_registry,registry_tender_rows,parse_registry_query
 from datetime import datetime,timezone
 from tools.company_mc_owner_registry_bridge import OwnerBinding,OwnerRegistryBridge,tender_payload
 
@@ -52,6 +52,23 @@ class BridgeTests(unittest.TestCase):
         t.rows=[row(org="sionika")]
         with self.assertRaises(FormError):b.snapshot()
         with self.assertRaises(FormError):OwnerRegistryBridge(OTHER,Port(OTHER,[]),c)
+    def test_native_identity_search_and_manual_lot_never_conflated(self):
+        typed=row()|{"identity":{"authority_id":"fixture-authority","namespace":"fixture-namespace","native_id":"fixture-native","lot_id":"confirmed-lot","lot_confirmed":True},
+            "reported_source":None,"reported_lot":None,"source_url":"https://example.invalid/typed-notice"}
+        b=OwnerRegistryBridge(OWNER,Port(OWNER,[typed]))
+        v=b.snapshot().tenders[0]
+        self.assertEqual((v.native_authority_id,v.native_namespace,v.native_lot_id,v.native_lot_confirmed),("fixture-authority","fixture-namespace","confirmed-lot",True))
+        self.assertEqual((v.source,v.lot_id),("",""))
+        for q in ("fixture-authority","confirmed-lot","fixture-native","typed-notice","fixture-deal"):
+            self.assertEqual(registry_tender_rows((v,),parse_registry_query("q="+q)),(v,))
+        html=render_registry(b.snapshot(),b"x"*32,datetime.now(timezone.utc))
+        self.assertIn("Подтверждённая идентичность: fixture-authority / fixture-namespace · лот: confirmed-lot",html)
+        typed["identity"]=typed["identity"]|{"lot_id":None}
+        typed["reported_lot"]="historical-lot"
+        v=b.snapshot().tenders[0]
+        self.assertIsNone(v.native_lot_id);self.assertTrue(v.native_lot_confirmed);self.assertEqual(v.lot_id,"historical-lot")
+        html=render_registry(b.snapshot(),b"x"*32,datetime.now(timezone.utc))
+        self.assertIn("лот: без лота",html);self.assertIn("ручные отметки): не указан · historical-lot",html)
     def test_contract_scope_not_inferred_and_visible_missing(self):
         t=Port(OWNER,[]);c=Port(OWNER,[contract()]);b=OwnerRegistryBridge(OWNER,t,c)
         x=b.snapshot().contracts[0];self.assertEqual(x.title,"");self.assertIsNone(x.signed_date);self.assertEqual(x.activation_state,"UNKNOWN")

@@ -42,6 +42,21 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(A.parse_query(urlsplit(A.query_url(payer)).query,FIELDS),payer)
         for raw in ("field0=domain.required&op0=eq&value0=UNKNOWN","field0=domain.required&op0=state&value0=NO","deal_id=fixture-1&column=delivery.mode"):
             with self.assertRaises(R.FormError):A.parse_query(raw,FIELDS)
+    def test_full_cohort_sort_roundtrip_and_invalid_shapes(self):
+        q=A.parse_query("sort_field=economics.nmc&sort_direction=desc&sort_currency=RUB&quick.delivery.mode=REMOTE",FIELDS)
+        self.assertEqual((q.sort_field_id,q.sort_descending,q.sort_currency),("economics.nmc",True,"RUB"))
+        self.assertEqual(A.parse_query(urlsplit(A.query_url(q)).query,FIELDS),q)
+        q2=A.parse_query(urlsplit(A.query_url(q,"fixture-1")).query,FIELDS)
+        self.assertEqual(q2,replace(q,after_deal_id="fixture-1"))
+        for invalid in ("sort_field=economics.nmc","sort_field=delivery.mode&sort_currency=RUB",
+                        "sort_field=cost_item.amount&sort_currency=RUB","sort_direction=desc",
+                        "sort_field=delivery.mode&sort_unit=WORKING"):
+            with self.assertRaises(R.FormError):A.parse_query(invalid,FIELDS)
+        page=A.AnalysisPage("Demo",(card(),),1,None,synthetic=True)
+        h=A.render_page(page,q,FIELDS)
+        self.assertIn("Сортировка всей отфильтрованной выборки",h)
+        self.assertIn('name="sort_field"',h);self.assertIn('name="sort_currency"',h)
+        self.assertIn('href="/registry#tender-fixture-1"',A.render_card(card(),FIELDS,b"x"*32,NOW))
     def test_display_source_not_false_unknown(self):
         h=A.render_card(card(),FIELDS,b"x"*32,NOW)
         self.assertIn("ДЕМОНСТРАЦИЯ",h);self.assertIn("Нет",h);self.assertIn("Не установлено",h);self.assertIn("Источник / утверждение",h)
