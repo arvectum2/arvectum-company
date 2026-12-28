@@ -49,6 +49,12 @@ def tender_payload(cmd):
             "facts":{"identity":{"manual_id":"amc-"+cmd.idempotency_key},"law":v["law"],"source_url":v["source_url"],
                      "reported_procedure_id":nullable(v["reported_procedure_id"]),"reported_source":nullable(v["source"]),"reported_lot":nullable(v["lot_id"]), "reported_eis_url":v.get("reported_eis_url"),"reported_etp_url":v.get("reported_etp_url"),"service_kind":v["service_kind"],
                      "nmc_kopecks":money(v["nmc_kopecks"]),"complaint_status":nullable(v["complaint_status"]),"notes":nullable(v["notes"])}}
+    elif cmd.action=="ADD_MISSING":
+        fields={"buyer":"customer_name","source":"reported_source","source_url":"source_url","reported_eis_url":"reported_eis_url",
+                "reported_etp_url":"reported_etp_url","nmc_kopecks":"nmc_kopecks","notes":"notes"}
+        need(set(v)-{"reason"}<=set(fields) and bool(set(v)-{"reason"}))
+        out["operation"]="EDIT";out["edit"]={fields[k]:money(value) if k=="nmc_kopecks" else value for k,value in v.items() if k!="reason"}
+        need(all(x is not None and x!="" for x in out["edit"].values()))
     elif cmd.action=="EDIT":
         out["edit"]={"title":v["title"],"customer_name":nullable(v["buyer"]),"source_url":v["source_url"],
                      "reported_procedure_id":nullable(v["reported_procedure_id"]),"reported_source":nullable(v["source"]),"reported_lot":nullable(v["lot_id"]), "reported_eis_url":v.get("reported_eis_url"),"reported_etp_url":v.get("reported_etp_url"),"nmc_kopecks":money(v["nmc_kopecks"]),
@@ -116,6 +122,9 @@ class OwnerRegistryBridge:
         need(contracts is None or binding.organization_id=="arvectum" and contracts.binding==binding)
         need(type(ranking_enabled) is bool);self.ranking_enabled=ranking_enabled
         self.binding=binding;self.tenders=tenders;self.contracts=contracts
+        self.protected_mutations_required=getattr(tenders,"protected_mutations_required",False) is True
+        self.append_enabled=getattr(tenders,"append_enabled",False) is True
+        self.protected_enabled=getattr(tenders,"protected_enabled",False) is True
         need(after_contract_commit is None or contracts is not None and callable(after_contract_commit))
         self.after_contract_commit=after_contract_commit;self.projection_notice=None
     def snapshot(self):
@@ -137,10 +146,14 @@ class OwnerRegistryBridge:
         need(type(cmd) is RegistryCommand and cmd.owner_identity_sha256==self.binding.owner_identity_sha256,"Нет доступа к реестру.")
         if cmd.entity=="tender":
             need(cmd.action not in RANKING_ACTIONS or self.ranking_enabled,"Рейтинг не подключён.")
-            v=self.tenders.command(tender_payload(cmd));need(v["organization_id"]==self.binding.organization_id)
+            if cmd.action=="ADD_MISSING":need(self.append_enabled,"Режим дополнения не подключён.")
+            raw=self.tenders.command(tender_payload(cmd),append_missing=True) if cmd.action=="ADD_MISSING" else self.tenders.command(tender_payload(cmd))
+            from tools.company_mc_owner_ui_mutation_bridge import VerifiedOwnerWrite
+            v=raw.current if type(raw) is VerifiedOwnerWrite else raw
+            need(v["organization_id"]==self.binding.organization_id)
             # UI does not ACK; exact internal domain consumer, if admitted, owns ACK.
             if cmd.action=="REQUEST_AWM_PREPARE":self._publish_after_commit()
-            return RegistryResult(v["deal_id"],v["revision"],None)
+            return RegistryResult(v["deal_id"],v["revision"],None,raw.readback if type(raw) is VerifiedOwnerWrite else None)
         if cmd.entity=="contract" and self.contracts:
             v=self.contracts.command(cmd);need(v["organization_id"]==self.binding.organization_id)
             self._publish_after_commit()
@@ -151,39 +164,64 @@ class LocalTenderPort:
     """Explicit embedding boundary: caller supplies approved session factory,
     exact domain module/model, verified principal binding and clock. No default
     database configuration, and no SQL in AMC."""
-    def __init__(self,binding,principal,session_factory,service,command_model,clock,conflict_errors=(),prepare_consumer=None):
+    def __init__(self,binding,principal,session_factory,service,command_model,clock,conflict_errors=(),prepare_consumer=None,*,owner_ui_policy=None,owner_ui_catalog=None,append_authority_factory=None,protected_mutations_required=False):
         need(principal.organization_id==binding.organization_id and principal.actor_id==binding.actor_id and principal.role=="owner")
         self.binding=binding;self.principal=principal;self.sessions=session_factory;self.service=service;self.model=command_model;self.clock=clock;self.conflict_errors=conflict_errors;self.prepare_consumer=prepare_consumer
         need(prepare_consumer is None or binding.organization_id=="arvectum")
+        need(type(protected_mutations_required) is bool)
+        self.protected_mutations_required=protected_mutations_required or owner_ui_policy is not None
+        self.owner_ui_policy=owner_ui_policy;self.owner_ui_catalog=owner_ui_catalog;self.append_authority_factory=append_authority_factory
+        need(owner_ui_policy is None or owner_ui_catalog is not None)
+        need(append_authority_factory is None or callable(append_authority_factory))
+        self.append_enabled=owner_ui_policy is not None and append_authority_factory is not None
+        self.protected_enabled=owner_ui_policy is not None
     def list(self):
         with self.sessions() as session:
             return self.service.list_owner_tenders(session,self.principal,include_archived=True)
     def history(self,deal_id):
         with self.sessions() as session:
             return self.service.list_owner_history(session,self.principal,deal_id)
-    def command(self,payload):
+    def command(self,payload,*,append_missing=False):
+        from tools.company_mc_owner_ui_mutation_bridge import verified_owner_write,MutationReadbackUncertain
+        need(type(append_missing) is bool)
+        if append_missing:need(self.append_enabled,"Режим дополнения не подключён.")
+        # Existing native legacy composition is preserved. In explicitly strict
+        # mode an unavailable preimage writer must not permit existing edits.
+        if self.protected_mutations_required and self.owner_ui_policy is None:
+            raise FormError("Запись не выполнена: согласованный режим записи недоступен. Поиск доступен.")
+        guarded=self.owner_ui_policy is not None
+        commit_attempted=False
         try:
             c=self.model.model_validate_json(json.dumps(payload,ensure_ascii=False,allow_nan=False))
             with self.sessions() as session:
                 with session.begin():
                     at=self.clock()
-                    result=self.service.apply_owner_command(session,self.principal,c,clock=at)
-                    # Only the owner's explicit prepare command, never discovery,
-                    # WON alone, historical import or ordinary card refresh.
+                    if guarded:
+                        staged=self.owner_ui_policy.stage_owner_ui_registry(session,self.principal,c,catalog=self.owner_ui_catalog,
+                            clock=at,append_missing=append_missing,append_authority=self.append_authority_factory() if (append_missing or c.operation=="CREATE") and self.append_authority_factory is not None else None)
+                        result=staged["original_result"]
+                    else:result=self.service.apply_owner_command(session,self.principal,c,clock=at)
+                    # Only the explicit owner prepare, in this exact transaction.
                     if payload["operation"]=="REQUEST_AWM_PREPARE" and self.prepare_consumer is not None:
                         refs=[h for h in result["handoffs"] if h["event_kind"]=="AWM_PREPARE" and h["state"]=="PENDING" and h["owner_outcome_revision"]==result["revision"]]
                         need(len(refs)==1 and result["organization_id"]==self.binding.organization_id,"Запрос подготовки не подтверждён.")
                         h=refs[0];receipt=self.prepare_consumer(session,h["handoff_event_id"],at)
                         need((receipt.contract_id,receipt.organization_id,receipt.deal_id,receipt.handoff_event_id,receipt.owner_outcome_revision,receipt.contract_state,receipt.business_phase)==
                              (h["contract_id"],self.binding.organization_id,result["deal_id"],h["handoff_event_id"],h["owner_outcome_revision"],"DRAFT","PREPARATION"),"Подготовка договора не подтверждена.")
-                    # Original command receipt is immutable (may say pending);
-                    # post-redirect GET reads actual current ACK + contract row.
-                    return result
-        except (self.service.RegisterConflict,*self.conflict_errors):raise RegistryConflict() from None
-        except (ValueError,LookupError,PermissionError) as e:
-            # Do not leak raw domain validation or identity values.
-            raise FormError("Проверьте значения и порядок действий карточки.") from None
-        except Exception:raise RuntimeError("registry unavailable") from None
+                    if not guarded:return result
+                    commit_attempted=True
+            # No verified copy claim until after successful outer commit and
+            # fresh scoped readback of the retained bytes and matching event.
+            with self.sessions() as read_session:
+                with read_session.begin():
+                    data=self.owner_ui_policy.verify_owner_ui_readback(read_session,self.principal,staged,self.owner_ui_catalog)
+            return verified_owner_write(data,staged=staged,binding=self.binding,record_kind="tender",operation=c.operation,
+                expected_revision=c.expected_revision,deal_id=c.deal_id,append_missing=append_missing)
+        except Exception as exc:
+            if commit_attempted:raise MutationReadbackUncertain("Сохранение могло завершиться. Проверьте карточку, не повторяйте вслепую.") from None
+            if isinstance(exc,(self.service.RegisterConflict,*self.conflict_errors)):raise RegistryConflict() from None
+            if isinstance(exc,(ValueError,LookupError,PermissionError)):raise FormError("Проверьте значения, историю и порядок действий карточки.") from None
+            raise RuntimeError("registry unavailable") from None
 
 _MANUAL_CONTRACT_NS=UUID("a686024e-6201-4cac-a902-05e01d60a3b7")
 def _contract_money(v):
@@ -244,7 +282,7 @@ class LocalContractPort:
 
 def compose_postgres_owner_registry(*,binding,principal,session_factory,ta_service,command_model,
                                     clock,conflict_errors=(),awm_domain=None,awm_repository=None,
-                                    handoff_module=None,writer_principal=None,after_contract_commit=None,ranking_enabled=False):
+                                    handoff_module=None,writer_principal=None,after_contract_commit=None,ranking_enabled=False,owner_ui_policy=None,owner_ui_catalog=None,append_authority_factory=None,protected_mutations_required=False):
     """Production-shaped composition for an explicitly admitted server.
     The caller supplies an authenticated principal, scoped PG session factory
     and exact reviewed domain modules. No connection string/credential lookup,
@@ -278,5 +316,5 @@ def compose_postgres_owner_registry(*,binding,principal,session_factory,ta_servi
     else:
         need(all(x is None for x in (awm_domain,awm_repository,handoff_module,writer_principal,after_contract_commit)))
         prepare=None;cp=None
-    tp=LocalTenderPort(binding,principal,session_factory,ta_service,command_model,clock,conflict_errors,prepare)
+    tp=LocalTenderPort(binding,principal,session_factory,ta_service,command_model,clock,conflict_errors,prepare,owner_ui_policy=owner_ui_policy,owner_ui_catalog=owner_ui_catalog,append_authority_factory=append_authority_factory,protected_mutations_required=protected_mutations_required)
     return OwnerRegistryBridge(binding,tp,cp,after_contract_commit,ranking_enabled=ranking_enabled)
