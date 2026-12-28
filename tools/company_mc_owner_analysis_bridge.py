@@ -53,11 +53,14 @@ class LocalAnalysisPort:
     def search(self,q):
         criteria=[{"field_id":p.field_id,"operator":OP[p.operator],"value":list(p.value) if isinstance(p.value,tuple) else p.value,
                    "include_inferred":p.include_inferred,"unit":p.unit} for p in q.predicates]
-        try:query=self.schemas.FilterQuery.model_validate({"criteria":criteria,"include_archived":q.include_archived,"limit":40,"after_deal_id":q.after_deal_id})
-        except ValueError:raise FormError("Некорректное условие фильтра.") from None
+        try:query=self.schemas.FilterQuery.model_validate({"criteria":criteria,"include_archived":q.include_archived,"limit":40,"after_deal_id":q.after_deal_id,
+                 "sort_field_id":q.sort_field_id,"sort_descending":q.sort_descending,"sort_unit":q.sort_unit,"sort_currency":q.sort_currency})
+        except ValueError:raise FormError("Некорректное условие фильтра или сортировки.") from None
         with self.sessions() as session:
             with session.begin():
-                r=self.domain.search_analysis(session,self.principal,query,catalog=self.domain_catalog)
+                try:r=self.domain.search_analysis(session,self.principal,query,catalog=self.domain_catalog)
+                except self.conflict_errors:raise RegistryConflict("Выборка изменилась. Откройте первую страницу.") from None
+                except ValueError:raise FormError("Некорректное условие фильтра или сортировки.") from None
                 need(r["catalog_sha256"]==self.pin and r["catalog_version"]==self.domain_catalog.version)
                 rows=self._rows(session);cards=[]
                 for key in r["rows"]:

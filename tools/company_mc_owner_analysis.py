@@ -90,6 +90,10 @@ class AnalysisQuery:
     predicates:tuple[Predicate,...]
     after_deal_id:str|None=None
     include_archived:bool=False
+    sort_field_id:str|None=None
+    sort_descending:bool=False
+    sort_unit:str|None=None
+    sort_currency:str|None=None
 
 @dataclass(frozen=True)
 class AnalysisPage:
@@ -148,6 +152,12 @@ def specs_map(specs):
 ENUM_LABELS={"CUSTOMER":"Заказчик","CONTRACTOR":"Исполнитель","SHARED":"Совместно","THIRD_PARTY":"Третья сторона","NOT_REQUIRED":"Не требуется","REMOTE":"Дистанционно","ONSITE":"На месте","HYBRID":"Смешанно"}
 QUICK_FIELDS=("hosting.responsibility","delivery.mode","delivery.region")
 QUICK_PAYER="hosting_payer"
+SORT_BASIS={
+    "sla.urgent_response_minutes":"sla.response_time_basis","sla.ordinary_response_minutes":"sla.response_time_basis",
+    "sla.urgent_resolution_minutes":"sla.resolution_time_basis","sla.ordinary_resolution_minutes":"sla.resolution_time_basis",
+    "sla.acceptance_days":"sla.acceptance_time_basis","sla.reporting_interval_days":"sla.reporting_time_basis",
+    "economics.billing_interval_days":"economics.billing_time_basis",
+}
 def catalog_specs(raw,expected_sha):
     need(type(raw) is bytes and len(raw)<=524288 and hashlib.sha256(raw).hexdigest()==expected_sha)
     def unique(pairs):
@@ -201,7 +211,7 @@ def value_from_state(spec,state,raw):
 
 def parse_query(raw,specs):
     sm=specs_map(specs)
-    pairs=raw_pairs(raw,MAX_QUERY,MAX_COLUMNS+MAX_FILTERS*5+10) if raw else []
+    pairs=raw_pairs(raw,MAX_QUERY,MAX_COLUMNS+MAX_FILTERS*5+14) if raw else []
     columns=tuple(v for k,v in pairs if k=="column");rest=[(k,v) for k,v in pairs if k!="column"]
     f=dict(rest);need(len(f)==len(rest) and len(columns)<=MAX_COLUMNS and len(set(columns))==len(columns) and all(k in sm for k in columns))
     if not columns:
@@ -237,8 +247,22 @@ def parse_query(raw,specs):
             value=tuple(typed(sm[k],part) for part in parts)
         else:value=typed(sm[k],v)
         predicates.append(Predicate(k,op,value,inc=="1",None,unit))
+    sort_field=f.pop("sort_field","") or None;direction=f.pop("sort_direction","asc")
+    sort_unit=text(f.pop("sort_unit",""),128) or None;currency=f.pop("sort_currency","") or None
+    need(direction in ("asc","desc"))
+    if sort_field:
+        need(sort_field in sm and not sm[sort_field].repeatable,"Сортировка только по одному скалярному полю.")
+        spec=sm[sort_field]
+        relative=SORT_BASIS.get(sort_field) or (spec.unit if spec.unit and "." in spec.unit else None)
+        if relative:
+            need(sort_unit is not None and relative in sm and sort_unit in dict(sm[relative].options),
+                 "Укажите точную единицу или календарь сравнения.")
+        elif sort_unit is not None:need(sort_unit==spec.unit,"Единица не соответствует полю.")
+        if spec.kind=="MONEY":need(currency is not None and re.fullmatch(r"[A-Z]{3}",currency) is not None,"Для денежного поля укажите валюту.")
+        else:need(currency is None,"Валюта допускается только для денежного поля.")
+    else:need(direction=="asc" and sort_unit is None and currency is None,"Выберите поле сортировки.")
     need(not f)
-    return AnalysisQuery(columns,tuple(predicates),cursor or None,archive=="1")
+    return AnalysisQuery(columns,tuple(predicates),cursor or None,archive=="1",sort_field,direction=="desc",sort_unit,currency)
 
 def money_raw(v):
     n=v["minor"];a=abs(n);return ("-" if n<0 else "")+f"{a//100}.{a%100:02d} "+v["currency"]
@@ -323,6 +347,10 @@ def query_url(q,cursor=None):
         i+=1
     if cursor:p.append(("after",cursor))
     if q.include_archived:p.append(("archived","1"))
+    if q.sort_field_id:
+        p.extend((("sort_field",q.sort_field_id),("sort_direction","desc" if q.sort_descending else "asc")))
+        if q.sort_unit:p.append(("sort_unit",q.sort_unit))
+        if q.sort_currency:p.append(("sort_currency",q.sort_currency))
     return PATH+"?"+urlencode(p)
 
 CSS="""body{font:16px system-ui,sans-serif;color:#192332;background:#f3f5f9;margin:0}header,main{max-width:1320px;margin:auto;padding:1rem}a{color:#125c9d}nav{display:flex;gap:1rem;flex-wrap:wrap}h1,h2{margin:.6em 0}.card{background:#fff;border:1px solid #d7dfeb;border-radius:12px;padding:1rem;margin:.7rem 0}.filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:.45rem;align-items:end}.columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:.35rem;max-height:20rem;overflow:auto}label{display:flex;flex-direction:column;gap:.2rem;min-width:0}.inline{display:flex;flex-direction:row;align-items:start;gap:.4rem}input,select,textarea,button{font:inherit;padding:.48rem;border:1px solid #abb8c8;border-radius:6px;box-sizing:border-box;width:100%;min-width:0}input[type=checkbox]{width:auto}button{background:#075f9e;color:white;border:0;width:auto;margin:.6rem 0;padding:.65rem 1rem}details>summary{cursor:pointer;font-weight:650}details{margin:.75rem 0}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;background:#fff}th,td{padding:.65rem;border-bottom:1px solid #dbe2eb;text-align:left;vertical-align:top;min-width:130px;overflow-wrap:anywhere}th:first-child{min-width:220px}.meta{font-size:.83rem;color:#526173}.tag{display:inline-block;border-radius:6px;background:#e9eff6;padding:.2rem .45rem;margin:.1rem 0}.tag-known{background:#e3f1e9;color:#155b34}.tag-review{background:#fff0cb;color:#815500}.tag-owner{background:#e4edf9;color:#264d84}.tag-conflict{background:#fff0cb;color:#815500}.tag-unknown{background:#eceff2;color:#49515b}.tag-no{background:#e5eaf0;color:#344155}.field{display:grid;grid-template-columns:minmax(130px,1fr) minmax(180px,2fr);gap:.6rem;padding:.65rem 0;border-top:1px solid #e1e6ee}.field form{margin:.5rem 0}.muted{color:#526173}.groups{max-width:940px}.error{color:#9c3030}p{overflow-wrap:anywhere}@media(max-width:600px){main,header{padding:.6rem}.card{padding:.7rem}.filters{grid-template-columns:minmax(0,1fr)}.columns{grid-template-columns:minmax(0,1fr)}.scroll{overflow:visible}table,tbody,tr,td{display:block;width:auto;min-width:0}thead{display:none}tr{border:1px solid #d7dfeb;border-radius:10px;margin:.7rem 0;padding:.35rem}.field{grid-template-columns:minmax(0,1fr)}td{min-width:0;padding:.5rem;display:grid;grid-template-columns:minmax(95px,1fr) minmax(0,1.5fr);gap:.4rem}td::before{content:attr(data-label);font-weight:650;color:#526173}td:first-child{display:block}td:first-child::before{display:none}td:last-child{border-bottom:0}}"""
@@ -362,6 +390,13 @@ def filter_form(q,sm):
         raw=(";".join(form_value(a,sm[p.field_id]) for a in p.value) if p and isinstance(p.value,tuple) else form_value(p.value,sm[p.field_id])) if p and p.operator!="state" else p.value if p else ""
         out.append('<div class="filters"><label>Поле '+str(i+1)+'<select name="field'+str(i)+'">'+option_field(sm,p.field_id if p else "")+'</select></label>'+select("op"+str(i),"Оператор",OPS,p.operator if p else "eq")+input_field("value"+str(i),"Значение / статус",raw).replace('<input ','<input list="analysis-values" ',1)+'</div>'+input_field("unit"+str(i),"Единица/календарь (для связанного поля)",p.unit if p else "")+'<label class="inline"><input type="checkbox" name="inferred'+str(i)+'" value="1"'+(' checked' if p and p.include_inferred else '')+'>Разрешить аналитические предположения</label>')
     out.append('</details><label class="inline"><input type="checkbox" name="archived" value="1"'+(' checked' if q.include_archived else '')+'>Включить архив</label>')
+    sort_choices={"":"Исходный порядок",**{s.field_id:s.group+" · "+s.label for s in sm.values() if not s.repeatable}}
+    out.append('<h3>Сортировка всей отфильтрованной выборки</h3><div class="filters">'+
+        select("sort_field","Поле сортировки",sort_choices,q.sort_field_id or "")+
+        select("sort_direction","Порядок",{"asc":"По возрастанию","desc":"По убыванию"},"desc" if q.sort_descending else "asc")+
+        input_field("sort_unit","Единица / календарь (если поле требует)",q.sort_unit or "")+
+        input_field("sort_currency","Валюта денежного поля (например RUB)",q.sort_currency or "")+
+        '</div><p class="meta">Неустановленные, спорные и несопоставимые значения остаются в конце. Сортировка выполняется на всей выборке до разбиения на страницы.</p>')
     out.append('<details><summary>Столбцы ('+str(len(q.columns))+' выбрано, максимум '+str(MAX_COLUMNS)+')</summary><div class="columns">')
     for s in sm.values():
         out.append('<label class="inline"><input type="checkbox" name="column" value="'+esc(s.field_id)+'"'+(' checked' if s.field_id in q.columns else '')+'>'+esc(s.group+" · "+s.label)+'</label>')
@@ -447,7 +482,7 @@ def field_detail(s,f,card,secret,now):
 
 def render_card(card,specs,secret,now,*,synthetic=False):
     sm=specs_map(specs);fields=validate_card(card,sm)
-    out=[html_start("Карточка анализа"),'<p><a href="'+PATH+'">← Все карточки и фильтры</a></p><div class="card"><h2>'+esc(card.title)+'</h2><p>'+esc(card.buyer)+'</p><p class="meta">Версия анализа: '+str(card.analysis_revision)+' · отдельна от жизненного цикла закупки.</p></div>']
+    out=[html_start("Карточка анализа"),'<p><a href="'+PATH+'">← Все карточки и фильтры</a> · <a href="/registry#tender-'+esc(card.deal_id)+'">Карточка в реестре</a></p><div class="card"><h2>'+esc(card.title)+'</h2><p>'+esc(card.buyer)+'</p><p class="meta">Версия анализа: '+str(card.analysis_revision)+' · отдельна от жизненного цикла закупки.</p></div>']
     if synthetic or card.synthetic:out.append('<p class="error">ДЕМОНСТРАЦИЯ · синтетическая карточка.</p>')
     if card.archived:out.append('<p class="card">Архивная закупка. Для правки анализа восстановите её в реестре.</p>')
     out.append('<div class="groups">');groups={}

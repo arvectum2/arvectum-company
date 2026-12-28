@@ -75,6 +75,8 @@ def _history(rows):
 def _tender(v,binding,contracts,history=()):
     need(v["organization_id"]==binding.organization_id and v["source"]=="OWNER_REPORTED" and v["currency"]=="RUB")
     ident=v["identity"];handoffs=v["handoffs"]
+    native=bool(ident.get("native_id"))
+    if native:need(bool(ident.get("authority_id") and ident.get("namespace")) and ident.get("lot_confirmed") is True and not ident.get("manual_id"))
     h=handoffs[-1] if handoffs else None;state="NOT_REQUESTED";cid=None
     if h:
         hs=h["state"]
@@ -90,7 +92,9 @@ def _tender(v,binding,contracts,history=()):
         submitted_date=v["submitted_date"],submitted=v["submitted"],submitted_instant=v["submitted_at_utc"],decision=v["owner_decision"],
         outcome=v["owner_outcome"],outcome_date=v["outcome_date"],outcome_instant=v["outcome_at_utc"],archived=v["archived"],
         awm_preparation_allowed=binding.organization_id=="arvectum" and v["service_kind"]=="WEB_MAINTENANCE" and v.get("reported_contract_state") is None,
-        handoff_state=state,handoff_contract_id=cid,reported_contract_state=v.get("reported_contract_state"),reported_contract_kopecks=v.get("reported_contract_kopecks"),notes=v["notes"] or "",complaint_status=v["complaint_status"] or "",history=history)
+        handoff_state=state,handoff_contract_id=cid,reported_contract_state=v.get("reported_contract_state"),reported_contract_kopecks=v.get("reported_contract_kopecks"),notes=v["notes"] or "",complaint_status=v["complaint_status"] or "",history=history,
+        native_authority_id=ident.get("authority_id") or "",native_namespace=ident.get("namespace") or "",
+        native_lot_id=ident.get("lot_id") if native else None,native_lot_confirmed=native)
 
 def _contract(v,binding,history=()):
     need(v["organization_id"]==binding.organization_id and v["currency"]=="RUB" and v["company"]=="arvectum"

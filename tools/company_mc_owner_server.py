@@ -138,7 +138,7 @@ def read_owner_body(config,now):
                            roadmap_tasks=roadmap,roadmap_unavailable=roadmap_unavailable,now=now).encode("utf-8")
 
 
-def handler_for(config,registry_service=None,analysis_service=None):
+def handler_for(config,registry_service=None,analysis_service=None,tender_approval_service=None):
     """Authenticate exact private proxy identity before any source access."""
     # Optional explicit embedding boundary only. CLI cannot configure a writer.
     registry_secret=os.urandom(32) if registry_service is not None else None
@@ -148,6 +148,15 @@ def handler_for(config,registry_service=None,analysis_service=None):
             and type(registry_service.binding) is OwnerBinding and analysis_service.binding==registry_service.binding
             and analysis_service.binding.owner_identity_sha256==config["owner_login_sha256"])
     analysis_secret=os.urandom(32) if analysis_service is not None else None
+    if tender_approval_service is not None:
+        from tools.company_mc_owner_registry_bridge import OwnerBinding
+        from tools.company_mc_owner_tender_approvals import OwnerReviewBinding
+        req(registry_service is not None and type(registry_service.binding) is OwnerBinding
+            and registry_service.binding.organization_id=="arvectum"
+            and type(tender_approval_service.binding) is OwnerReviewBinding
+            and tender_approval_service.binding.owner_identity_sha256==config["owner_login_sha256"]==registry_service.binding.owner_identity_sha256
+            and tender_approval_service.binding.actor_id==registry_service.binding.actor_id)
+    approval_secret=os.urandom(32) if tender_approval_service is not None else None
     class Owner(BaseHTTPRequestHandler):
         server_version="AMC";sys_version=""
         def log_message(self,*args):pass
@@ -166,24 +175,45 @@ def handler_for(config,registry_service=None,analysis_service=None):
             if self.command!="HEAD":self.wfile.write(body)
         def do_GET(self):
             if not authorized(self.headers,config):return self.reply(403,b"Owner access required")
+            if tender_approval_service is not None and (self.path=="/tender-approvals" or self.path.startswith("/tender-approvals?")):
+                from tools.company_mc_owner_tender_approvals import (parse_review_query,render_lookup,render_review,
+                     validate_review,verified_context,ApprovalFormError)
+                try:approval_id=parse_review_query(self.path.partition("?")[2])
+                except ApprovalFormError:return self.reply(400,"Некорректный ID подтверждения.".encode(),registry=True)
+                if self.command=="HEAD":return self.reply(200,b"",kind="text/html; charset=utf-8",registry=True)
+                if approval_id is None:return self.reply(200,render_lookup().encode(),"text/html; charset=utf-8",registry=True)
+                try:
+                    now=datetime.now(timezone.utc);binding=tender_approval_service.binding
+                    context=verified_context(binding,"VIEW",approval_id,now)
+                    review=validate_review(tender_approval_service.review(approval_id,context),approval_id,datetime.now(timezone.utc))
+                    body=render_review(review,approval_secret,binding,datetime.now(timezone.utc))
+                    return self.reply(200,body.encode(),"text/html; charset=utf-8",registry=True)
+                except (OSError,ValueError,KeyError,TypeError,AttributeError,RuntimeError,OverflowError,RecursionError):
+                    return self.reply(409,"Точное ожидающее подтверждение недоступно. Проверьте ID и срок.".encode(),registry=True)
             if analysis_service is not None and (self.path=="/registry/analysis" or self.path.startswith("/registry/analysis?")):
                 from tools.company_mc_owner_analysis import parse_query,render_page,render_card,AnalysisQuery
-                from tools.company_mc_owner_registry import FormError
+                from tools.company_mc_owner_registry import FormError,RegistryConflict
                 try:
                     specs=analysis_service.catalog();q=parse_query(self.path.partition("?")[2],specs)
                     if self.command=="HEAD":return self.reply(200,b"",kind="text/html; charset=utf-8",registry=True)
                     if type(q) is AnalysisQuery:body=render_page(analysis_service.search(q),q,specs)
                     else:body=render_card(analysis_service.get(q),specs,analysis_secret,datetime.now(timezone.utc))
                     return self.reply(200,body.encode(),"text/html; charset=utf-8",registry=True)
-                except FormError:return self.reply(400,"Некорректный фильтр. Откройте /registry/analysis.".encode(),registry=True)
+                except FormError:return self.reply(400,"Некорректный фильтр или сортировка. Откройте /registry/analysis.".encode(),registry=True)
+                except RegistryConflict:return self.reply(409,"Выборка изменилась. Откройте первую страницу.".encode(),registry=True)
                 except (OSError,ValueError,KeyError,TypeError,AttributeError,RuntimeError,OverflowError):return self.reply(503,b"Analysis unavailable")
-            if self.path=="/registry" and registry_service is not None:
+            if registry_service is not None and (self.path=="/registry" or self.path.startswith("/registry?")):
+                from tools.company_mc_owner_registry import render_registry,parse_registry_query,FormError
+                try:query=parse_registry_query(self.path.partition("?")[2])
+                except FormError:return self.reply(400,"Некорректный поиск или сортировка.".encode(),registry=True)
                 if self.command=="HEAD":return self.reply(200,b"",kind="text/html; charset=utf-8",registry=True)
-                from tools.company_mc_owner_registry import render_registry
                 try:
-                    body=render_registry(registry_service.snapshot(),registry_secret,datetime.now(timezone.utc)).encode("utf-8")
+                    body=render_registry(registry_service.snapshot(),registry_secret,datetime.now(timezone.utc),
+                        query=query,analysis_enabled=analysis_service is not None).encode("utf-8")
                     if analysis_service is not None:
                         marker=b'<main>';req(body.count(marker)==1);body=body.replace(marker,marker+b'<p><a href="/registry/analysis">'+ "Анализ закупок: поля и фильтры".encode()+b'</a></p>',1)
+                    if tender_approval_service is not None:
+                        marker=b'<main>';req(body.count(marker)==1);body=body.replace(marker,marker+b'<p><a href="/tender-approvals">'+ "Подтверждение точной операции с закупкой".encode()+b'</a></p>',1)
                     return self.reply(200,body,"text/html; charset=utf-8",registry=True)
                 except (OSError,ValueError,KeyError,TypeError,AttributeError,RuntimeError,OverflowError):
                     return self.reply(503,b"Registry unavailable")
@@ -203,7 +233,8 @@ def handler_for(config,registry_service=None,analysis_service=None):
             if registry_service is None:return self.reply(405,b"Read only")
             if not authorized(self.headers,config):return self.reply(403,b"Owner access required")
             is_analysis=self.path=="/registry/analysis" and analysis_service is not None
-            if self.path!="/registry" and not is_analysis:return self.reply(405,b"Read only")
+            is_approval=self.path=="/tender-approvals" and tender_approval_service is not None
+            if self.path!="/registry" and not is_analysis and not is_approval:return self.reply(405,b"Read only")
             # Browser-origin and CSRF checks before any mutation/service call.
             if self.headers.get_all("Origin",[])!=["https://"+config["host"]]:return self.reply(403,b"Origin required")
             if self.headers.get_all("Transfer-Encoding",[]):return self.reply(400,b"Invalid request")
@@ -218,6 +249,21 @@ def handler_for(config,registry_service=None,analysis_service=None):
                 self.connection.settimeout(5)
                 body=self.rfile.read(length)
                 req(len(body)==length)
+                if is_approval:
+                    from tools.company_mc_owner_tender_approvals import (parse_approval_form,verified_context,
+                        validate_approved,render_approved,ApprovalFormError)
+                    binding=tender_approval_service.binding;now=datetime.now(timezone.utc)
+                    try:form=parse_approval_form(body,approval_secret,binding,now)
+                    except ApprovalFormError:return self.reply(400,"Неверное или просроченное подтверждение.".encode(),registry=True)
+                    # Only explicit owner POST after matching Origin and CSRF. Do not
+                    # pass raw arguments, browser identity, credentials or any executor.
+                    context=verified_context(binding,"APPROVE",form["id"],now,record_sha256=form["record_sha256"],review_ticket=form["review_ticket"])
+                    try:
+                        result=tender_approval_service.approve(form["id"],form["review_ticket"],form["decision"],context)
+                        validate_approved(result,form)
+                    except (OSError,ValueError,KeyError,TypeError,AttributeError,RuntimeError,OverflowError,RecursionError):
+                        return self.reply(409,"Подтверждение не удостоверено. Проверьте исходный ID; действие с закупкой не запускается.".encode(),registry=True)
+                    return self.reply(200,render_approved(result).encode(),"text/html; charset=utf-8",registry=True)
                 if is_analysis:
                     from tools.company_mc_owner_analysis import parse_command as parse_analysis,AnalysisResult,PATH
                     from urllib.parse import urlencode
