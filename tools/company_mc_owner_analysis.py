@@ -516,7 +516,7 @@ def observation_detail(s,o,label):
         out.append('</details>')
     return ''.join(out)+'</div>'
 
-def field_detail(s,f,card,secret,now):
+def field_detail(s,f,card,secret,now,*,mutation_policy=None):
     o=f.effective if f else Observation("UNKNOWN");item=f.item_id if f else None
     out=['<div class="field"><div><strong>'+esc(s.label)+'</strong>']
     if item:out.append('<div class="meta">Позиция '+esc(item)+'</div>')
@@ -534,6 +534,9 @@ def field_detail(s,f,card,secret,now):
         else:out.append('<p class="meta">Точная отметка владельца не установлена или не подтверждена.</p>')
     if editable(s) and not card.archived and (item is not None or not s.repeatable):
         out.append('<details><summary>Редактировать значение</summary><p class="meta">Это меняет только анализ, не решение об участии, заявку или договор.</p><form method="post" action="'+PATH+'">')
+        if mutation_policy is not None:
+            from tools.company_mc_owner_mutation_policy import field_hint
+            out.append('<p class="meta">'+esc(field_hint(currently_missing=o.state=="UNKNOWN" and (not f or not f.owner_override)))+'</p>')
         out.append(hidden(issue(secret,"SET_OVERRIDE",card,s,item,now)))
         edit_state=o.state if o.state!="CONFLICT" else "UNKNOWN"
         out.append(select("state","Статус",{k:v for k,v in STATES.items() if k!="CONFLICT"},edit_state)+editable_value(s,o)+area("reason","Основание ручной правки"))
@@ -549,12 +552,15 @@ def field_detail(s,f,card,secret,now):
         out.append('<p class="meta">'+esc(label)+'</p>')
     return ''.join(out)+'</div></div>'
 
-def render_card(card,specs,secret,now,*,synthetic=False):
+def render_card(card,specs,secret,now,*,synthetic=False,mutation_policy=None):
     sm=specs_map(specs);fields=validate_card(card,sm)
     out=[html_start("Карточка анализа"),'<p><a href="'+PATH+'">← Все карточки и фильтры</a> · <a href="/registry#tender-'+esc(card.deal_id)+'">Карточка в реестре</a></p><div class="card"><h2>'+esc(card.title)+'</h2><p>'+esc(card.buyer)+'</p><p class="meta">Версия анализа: '+str(card.analysis_revision)+' · отдельна от жизненного цикла закупки.</p></div>']
     if card.catalog_version is not None:
         need(card.catalog_version in CATALOG_RELEASES and CATALOG_RELEASES[card.catalog_version][0]==len(specs))
         out.append('<p class="meta">Каталог '+esc(card.catalog_version)+' · '+str(len(specs))+' полей</p>')
+    if mutation_policy is not None:
+        from tools.company_mc_owner_mutation_policy import render_policy
+        out.append(render_policy(mutation_policy,scope=(("analysis",card.deal_id,card.analysis_revision),)))
     if synthetic or card.synthetic:out.append('<p class="error">ДЕМОНСТРАЦИЯ · синтетическая карточка.</p>')
     if card.archived:out.append('<p class="card">Архивная закупка. Для правки анализа восстановите её в реестре.</p>')
     out.append('<div class="groups">');groups={}
@@ -574,12 +580,12 @@ def render_card(card,specs,secret,now,*,synthetic=False):
                 out.append('<h3>Позиция '+str(i)+'</h3>')
                 for s in ss:
                     f=fields.get((s.field_id,item),FieldValue(s.field_id,item,(),None,Observation("UNKNOWN")))
-                    out.append(field_detail(s,f,card,secret,now))
+                    out.append(field_detail(s,f,card,secret,now,mutation_policy=mutation_policy))
             first=next((s for s in ss if editable(s)),None)
             if first and not card.archived:
                 item='manual:'+str(uuid.uuid4())
                 out.append('<details><summary>Добавить позицию</summary><p class="meta">Заполните первое поле и сохраните. Остальные поля той же позиции станут доступны после сохранения.</p><form method="post" action="'+PATH+'">'+hidden(issue(secret,"SET_OVERRIDE",card,first,item,now))+hidden({"state":"KNOWN"})+editable_value(first,Observation("UNKNOWN"))+area("reason","Основание новой позиции")+'<button>Добавить позицию</button></form></details>')
         else:
-            for s in ss:out.append(field_detail(s,fields.get((s.field_id,None)),card,secret,now))
+            for s in ss:out.append(field_detail(s,fields.get((s.field_id,None)),card,secret,now,mutation_policy=mutation_policy))
         out.append('</details>')
     return ''.join(out)+'</div></main></body></html>'
