@@ -23,6 +23,21 @@ STATES={"KNOWN":"Известно","UNKNOWN":"Не установлено","NOT_
 ORIGINS={None:"Источник не установлен","DECLARED":"Документы / источник","INFERRED":"Аналитическая оценка","OWNER":"Ручная запись"}
 OPS={"state":"Статус поля","eq":"Равно","contains":"Содержит","gte":"Не меньше","lte":"Не больше","in":"Одно из","between":"Между"}
 KINDS={"TEXT","BOOLEAN","INTEGER","MONEY","DECIMAL","DURATION","DATE","DATETIME","ENUM","URL"}
+# Catalog version is selected by the trusted deployment, never the browser.
+DEFAULT_CATALOG_VERSION="1.1.0"
+CATALOG_RELEASES={
+    "1.1.0":(145,"d6be20c906b5acd4f74fcca6d56544430fa92fb85d90c16f8a24611f9cb70eeb"),
+    "1.2.0":(175,"f170c8005753ee845edc63ae3f0d5212eedcec42be4077d55834f83ef00432a0"),
+}
+SIGNED_MONEY={"economics.margin","economics.profit_estimate"}
+SIGNED_DECIMAL={"economics.profit_margin_pct","economics.return_on_cost_pct"}
+PHASE2_CANONICAL_FIELDS={"economics.competitor_winner_price","decision.owner_place","decision.submitted",
+    "decision.submitted_at","decision.submitted_date","decision.outcome_at","decision.outcome_date",
+    "decision.contract_reported_state","economics.reported_contract_amount"}
+PHASE2_AI_FIELDS={"economics.recommended_offer","economics.labor_estimate_hours","economics.labor_cost_model",
+    "economics.tax_model_rate","economics.tax_model_amount","economics.profit_estimate","economics.profit_margin_pct",
+    "economics.return_on_cost_pct","decision.profile_match","decision.recommendation_reason","decision.next_action"}
+UNIT_LABELS={"signed_percent_revenue":"% выручки","signed_percent_cost":"% затрат","person_hours":"чел.-ч","rank":"место","percent":"%"}
 # A separate catalog is the authority, but these lifecycle facts can never be
 # mutated from this screen even if an adapter labels them editable.
 IMMUTABLE_FIELDS={"procedure.title","procedure.law","procedure.authority","procedure.namespace","procedure.number","procedure.lot_id","procedure.source_url","procedure.status","procedure.revision","customer.name","scope.service_kind","decision.ai_recommendation","decision.owner_decision","decision.owner_outcome","economics.offer","economics.award","economics.nmc"}
@@ -64,6 +79,8 @@ class FieldValue:
     extracted:tuple[Observation,...]
     owner_override:Observation|None
     effective:Observation
+    canonical_evidence_state:str|None=None
+    canonical_evidence:object=None
 
 @dataclass(frozen=True)
 class AnalysisCard:
@@ -74,6 +91,7 @@ class AnalysisCard:
     fields:tuple[FieldValue,...]
     synthetic:bool=False
     archived:bool=False
+    catalog_version:str|None=None
 
 @dataclass(frozen=True)
 class Predicate:
@@ -104,6 +122,7 @@ class AnalysisPage:
     next_after_deal_id:str|None=None
     page_size:int=40
     synthetic:bool=False
+    catalog_version:str|None=None
 
 @dataclass(frozen=True)
 class AnalysisCommand:
@@ -131,7 +150,7 @@ class AnalysisService(Protocol):
     def execute(self,command:AnalysisCommand)->AnalysisResult:...
 
 def editable(s):
-    return s.editable and s.field_id not in IMMUTABLE_FIELDS
+    return s.editable and s.field_id not in IMMUTABLE_FIELDS|PHASE2_CANONICAL_FIELDS|PHASE2_AI_FIELDS
 
 def specs_map(specs):
     need(type(specs) is tuple and 0<len(specs)<=500)
@@ -150,6 +169,11 @@ def specs_map(specs):
     return out
 
 ENUM_LABELS={"CUSTOMER":"Заказчик","CONTRACTOR":"Исполнитель","SHARED":"Совместно","THIRD_PARTY":"Третья сторона","NOT_REQUIRED":"Не требуется","REMOTE":"Дистанционно","ONSITE":"На месте","HYBRID":"Смешанно"}
+ENUM_LABELS.update({"PUBLISHED_RANKING":"Опубликованный рейтинг","FINAL_PROTOCOL":"Итоговый протокол",
+    "MATCH":"Соответствует профилю","CONDITIONAL":"Условно соответствует","OUT_OF_SCOPE":"Вне профиля",
+    "INSUFFICIENT_EVIDENCE":"Недостаточно данных","PROPOSED":"Предложен","OWNER_APPROVED":"Одобрен владельцем",
+    "SENT_ATTESTED":"Отправлен — отметка владельца","ANSWER_RECEIVED_ATTESTED":"Ответ получен — отметка владельца",
+    "CLOSED":"Закрыт","LOW":"Низкий","MEDIUM":"Средний","HIGH":"Высокий","CRITICAL":"Критический"})
 QUICK_FIELDS=("hosting.responsibility","delivery.mode","delivery.region")
 QUICK_PAYER="hosting_payer"
 SORT_BASIS={
@@ -158,18 +182,20 @@ SORT_BASIS={
     "sla.acceptance_days":"sla.acceptance_time_basis","sla.reporting_interval_days":"sla.reporting_time_basis",
     "economics.billing_interval_days":"economics.billing_time_basis",
 }
-def catalog_specs(raw,expected_sha):
-    need(type(raw) is bytes and len(raw)<=524288 and hashlib.sha256(raw).hexdigest()==expected_sha)
+def catalog_specs(raw,expected_sha,*,catalog_version=DEFAULT_CATALOG_VERSION):
+    need(catalog_version in CATALOG_RELEASES)
+    field_count,pin=CATALOG_RELEASES[catalog_version]
+    need(expected_sha==pin and type(raw) is bytes and len(raw)<=524288 and hashlib.sha256(raw).hexdigest()==expected_sha)
     def unique(pairs):
         d=dict(pairs);need(len(d)==len(pairs));return d
     v=json.loads(raw,object_pairs_hook=unique)
-    need(v["schema"]=="ta.procurement-analysis-catalog/1" and set(v["storage_states"])==set(STATES) and v["field_count"]==len(v["fields"]))
+    need(v["schema"]=="ta.procurement-analysis-catalog/1" and set(v["storage_states"])==set(STATES) and v["catalog_version"]==catalog_version and v["field_count"]==len(v["fields"])==field_count)
     kinds={"text":"TEXT","id":"TEXT","uri":"URL","boolean":"BOOLEAN","integer":"INTEGER","decimal":"DECIMAL","enum":"ENUM","money":"MONEY","date":"DATE","datetime":"DATETIME"}
     out=[]
     for f in v["fields"]:
         options=tuple((a,ENUM_LABELS.get(a,a)) for a in f.get("values",()))
         need(f["cardinality"] in ("SCALAR","ITEM"))
-        out.append(FieldSpec(f["id"],f["label_ru"],v["groups"][f["group"]],kinds[f["type"]],f["owner_editable"] and not f.get("canonical_projection"),f["cardinality"]=="ITEM",options,tuple(f["filter_ops"]),f.get("unit")))
+        out.append(FieldSpec(f["id"],f["label_ru"],v["groups"][f["group"]],kinds[f["type"]],f["owner_editable"] and not f.get("canonical_projection") and not f.get("read_only_origin"),f["cardinality"]=="ITEM",options,tuple(f["filter_ops"]),f.get("unit")))
     result=tuple(out);specs_map(result);return result
 
 def raw_pairs(raw,limit,fields):
@@ -182,16 +208,28 @@ def typed(s,raw):
     if s.kind=="BOOLEAN":
         need(raw in ("true","false"),"Укажите да или нет.");return raw=="true"
     if s.kind in ("INTEGER","DURATION"):
-        need(re.fullmatch(r"\d{1,16}",raw),"Укажите целое неотрицательное число.");v=int(raw);need(s.unit!="day_of_month" or 1<=v<=31,"День месяца от 1 до 31.");return v
+        need(re.fullmatch(r"\d{1,19}" if s.unit=="rank" else r"\d{1,16}",raw),"Укажите целое неотрицательное число.")
+        v=int(raw);need(s.unit!="day_of_month" or 1<=v<=31,"День месяца от 1 до 31.")
+        need(s.unit!="rank" or 1<=v<=10**18,"Место — положительное целое число.");return v
     if s.kind=="MONEY":
         # Default RUB, explicit ISO-4217 currency accepted; no conversion.
-        m=re.fullmatch(r"(-?\d{1,13}(?:[.,]\d{1,2})?)(?: ([A-Z]{3}))?",raw)
-        need(m and (not m[1].startswith("-") or s.field_id=="economics.margin"),"Укажите сумму и валюту, например 60000 RUB.")
+        limit=16 if s.field_id in PHASE2_CANONICAL_FIELDS|PHASE2_AI_FIELDS else 13
+        m=re.fullmatch(r"(-?\d{1,"+str(limit)+r"}(?:[.,]\d{1,2})?)(?: ([A-Z]{3}))?",raw)
+        need(m and (not m[1].startswith("-") or s.field_id in SIGNED_MONEY),"Укажите сумму и валюту, например 60000 RUB.")
         z=m[1];sign=-1 if z.startswith("-") else 1;a,_,b=z.lstrip("-").replace(",",".").partition(".")
-        return {"minor":sign*(int(a)*100+int(b.ljust(2,"0") or "0")),"currency":m[2] or "RUB"}
+        minor=sign*(int(a)*100+int(b.ljust(2,"0") or "0"));need(abs(minor)<=10**18)
+        return {"minor":minor,"currency":m[2] or "RUB"}
     if s.kind=="DECIMAL":
-        need(re.fullmatch(r"\d{1,12}(?:[.,]\d{1,6})?",raw),"Укажите число.")
-        return format(Decimal(raw.replace(",",".")),"f")
+        pattern=(r"-?(?:0|[1-9]\d{0,17})(?:[.,]\d{1,6})?" if s.field_id in SIGNED_DECIMAL else
+                 r"(?:0|[1-9]\d{0,17})(?:[.,]\d{1,6})?" if s.field_id in PHASE2_AI_FIELDS else r"\d{1,12}(?:[.,]\d{1,6})?")
+        need(re.fullmatch(pattern,raw),"Укажите число.")
+        v=Decimal(raw.replace(",","."))
+        need(s.unit!="percent" or 0<=v<=100,"Процент — от 0 до 100.")
+        if s.field_id in PHASE2_AI_FIELDS:
+            if v==0:return "0"
+            result=format(v,"f")
+            return result.rstrip("0").rstrip(".") if "." in result else result
+        return format(v,"f")
     if s.kind=="DATE":
         try:need(bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}",raw)));return Date.fromisoformat(raw).isoformat()
         except ValueError:raise FormError("Укажите дату.") from None
@@ -308,7 +346,7 @@ def display(s,o):
         need(type(v) is dict and type(v.get("minor")) is int and isinstance(v.get("currency"),str))
         return money_raw(v)
     if s.kind=="ENUM":need(v in dict(s.options));return dict(s.options)[v]
-    return str(v)+(" "+s.unit if s.unit else "")
+    return str(v)+(" "+UNIT_LABELS.get(s.unit,s.unit) if s.unit else "")
 
 def validate_card(card,sm):
     need(type(card) is AnalysisCard and bool(RECORD_ID.fullmatch(card.deal_id)) and type(card.analysis_revision) is int and card.analysis_revision>=0 and len(card.fields)<=5000 and type(card.synthetic) is bool and type(card.archived) is bool)
@@ -326,6 +364,24 @@ def validate_card(card,sm):
             need(o.verification in ("VERIFIED","UNVERIFIED") and type(o.review_required) is bool)
             if o.state=="KNOWN":display(s,o)
             need(type(o.evidence) is tuple and len(o.evidence)<=1024 and all(type(e) is Evidence for e in o.evidence))
+        if f.field_id in ("decision.owner_place","economics.competitor_winner_price"):
+            from tools.company_mc_owner_result_evidence import normalize
+            if f.canonical_evidence_state=="OWNER_ATTESTED_NOT_VERIFIED":
+                proof=normalize(f.canonical_evidence,competitor=f.field_id=="economics.competitor_winner_price")
+                need(f.effective.state=="KNOWN" and f.effective.origin=="OWNER" and f.effective.verification=="UNVERIFIED" and f.effective.review_required)
+                actual=f.effective.as_of_utc
+                if proof["result_at_utc"]:
+                    need(type(actual) is str and datetime.fromisoformat(actual).utcoffset() is not None
+                        and datetime.fromisoformat(actual)==datetime.fromisoformat(proof["result_at_utc"]))
+                else:need(actual is None)
+                value=f.effective.value
+                if f.field_id=="economics.competitor_winner_price":
+                    need(type(value) is dict and set(value)=={"minor","currency"} and value["currency"]=="RUB" and type(value["minor"]) is int and 1<=value["minor"]<=10**15)
+                else:need(type(value) is int and 1<=value<=10**6)
+            else:
+                need(f.canonical_evidence_state in (None,"MISSING_OR_INVALID_OWNER_ATTESTATION") and f.canonical_evidence is None
+                    and f.effective.state=="UNKNOWN")
+        else:need(f.canonical_evidence_state is None and f.canonical_evidence is None)
         fields[key]=f
     return fields
 
@@ -415,6 +471,9 @@ def render_page(page,q,specs):
     sm=specs_map(specs)
     need(type(page) is AnalysisPage and page.after_deal_id==q.after_deal_id and type(page.matched_count) is int and page.matched_count>=0 and 1<=page.page_size<=100 and len(page.rows)<=page.page_size and page.matched_count>=len(page.rows))
     out=[html_start("Анализ закупок"),'<p>'+esc(page.organization_label)+'</p>']
+    if page.catalog_version is not None:
+        need(page.catalog_version in CATALOG_RELEASES and CATALOG_RELEASES[page.catalog_version][0]==len(specs))
+        out.append('<p class="meta">Каталог '+esc(page.catalog_version)+' · '+str(len(specs))+' полей</p>')
     if page.synthetic:out.append('<p class="error">ДЕМОНСТРАЦИЯ · синтетические карточки, не рабочая база.</p>')
     out += [filter_form(q,sm),'<p><strong>'+('Осталось после предыдущей страницы: ' if q.after_deal_id else 'Найдено: ')+str(page.matched_count)+'</strong> · статус участия и договоры отдельно в реестре.</p><div class="scroll"><table><thead><tr><th>Закупка / заказчик</th>']
     for k in q.columns:out.append('<th>'+esc(sm[k].label)+'</th>')
@@ -468,6 +527,11 @@ def field_detail(s,f,card,secret,now):
         for assertion in f.extracted:out.append(observation_detail(s,assertion,"Источник / утверждение"))
         out.append(observation_detail(s,f.owner_override,"Ручная запись"))
         out.append('</details>')
+    if s.field_id in ("decision.owner_place","economics.competitor_winner_price"):
+        from tools.company_mc_owner_result_evidence import result_evidence_html
+        if f and f.canonical_evidence_state=="OWNER_ATTESTED_NOT_VERIFIED":
+            out.append(result_evidence_html(f.canonical_evidence,competitor=s.field_id=="economics.competitor_winner_price"))
+        else:out.append('<p class="meta">Точная отметка владельца не установлена или не подтверждена.</p>')
     if editable(s) and not card.archived and (item is not None or not s.repeatable):
         out.append('<details><summary>Редактировать значение</summary><p class="meta">Это меняет только анализ, не решение об участии, заявку или договор.</p><form method="post" action="'+PATH+'">')
         out.append(hidden(issue(secret,"SET_OVERRIDE",card,s,item,now)))
@@ -477,12 +541,20 @@ def field_detail(s,f,card,secret,now):
         if f and f.owner_override:
             out.append('<form method="post" action="'+PATH+'">'+hidden(issue(secret,"CLEAR_OVERRIDE",card,s,item,now))+area("reason","Причина снятия ручного значения")+'<button>Вернуть значение из источника</button></form>')
         out.append('</details>')
-    elif not editable(s):out.append('<p class="meta">Показано из исходной карточки; изменение вне анализа.</p>')
+    elif not editable(s):
+        label=("Расчёт / рекомендация AI, не факт подачи или цена заявки." if s.field_id in PHASE2_AI_FIELDS
+            else "Ручная отметка владельца, независимо не проверена; изменение в исходной карточке." if s.field_id in ("decision.owner_place","economics.competitor_winner_price")
+            else "Факт из реестра владельца; изменение только в исходной карточке." if s.field_id in PHASE2_CANONICAL_FIELDS
+            else "Показано из исходной карточки; изменение вне анализа.")
+        out.append('<p class="meta">'+esc(label)+'</p>')
     return ''.join(out)+'</div></div>'
 
 def render_card(card,specs,secret,now,*,synthetic=False):
     sm=specs_map(specs);fields=validate_card(card,sm)
     out=[html_start("Карточка анализа"),'<p><a href="'+PATH+'">← Все карточки и фильтры</a> · <a href="/registry#tender-'+esc(card.deal_id)+'">Карточка в реестре</a></p><div class="card"><h2>'+esc(card.title)+'</h2><p>'+esc(card.buyer)+'</p><p class="meta">Версия анализа: '+str(card.analysis_revision)+' · отдельна от жизненного цикла закупки.</p></div>']
+    if card.catalog_version is not None:
+        need(card.catalog_version in CATALOG_RELEASES and CATALOG_RELEASES[card.catalog_version][0]==len(specs))
+        out.append('<p class="meta">Каталог '+esc(card.catalog_version)+' · '+str(len(specs))+' полей</p>')
     if synthetic or card.synthetic:out.append('<p class="error">ДЕМОНСТРАЦИЯ · синтетическая карточка.</p>')
     if card.archived:out.append('<p class="card">Архивная закупка. Для правки анализа восстановите её в реестре.</p>')
     out.append('<div class="groups">');groups={}
@@ -492,7 +564,12 @@ def render_card(card,specs,secret,now,*,synthetic=False):
         if any(s.repeatable for s in ss):
             need(all(s.repeatable for s in ss))
             items=sorted({item for fid,item in fields if fid in {s.field_id for s in ss} and item})
-            if not items:out.append('<p class="muted">Позиции пока не установлены.</p>')
+            if ss[0].field_id.startswith("clarification_item."):
+                out.append('<p class="meta">Статусы вопросов — только отметки владельца; ничего не отправляется автоматически.</p>')
+            if ss[0].field_id.startswith("risk_item."):
+                out.append('<p class="meta">Риски не меняют решение об участии и не запускают действия.</p>')
+            if not items:
+                out.append('<p class="muted">'+("Позиции не установлены (UNKNOWN). Это не означает отсутствие рисков или вопросов." if ss[0].field_id.startswith(("risk_item.","clarification_item.")) else "Позиции пока не установлены.")+'</p>')
             for i,item in enumerate(items,1):
                 out.append('<h3>Позиция '+str(i)+'</h3>')
                 for s in ss:

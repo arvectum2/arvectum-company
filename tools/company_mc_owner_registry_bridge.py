@@ -6,7 +6,7 @@ from uuid import UUID,uuid5
 import hashlib,json,re
 from tools.company_mc_owner_registry import (
     RegistrySnapshot,TenderCard,ContractCard,RegistryEvent,RegistryCommand,
-    RegistryResult,RegistryConflict,FormError,
+    RegistryResult,RegistryConflict,FormError,RANKING_ACTIONS,
 )
 
 @dataclass(frozen=True)
@@ -64,6 +64,9 @@ def tender_payload(cmd):
         need(v.get("attest") is True)
         out["outcome"]={"owner_outcome":v["outcome"],"award_kopecks":money(v["award_kopecks"])}
         if v["outcome_date"] is not None:out["outcome"]["outcome_date"]=v["outcome_date"]
+    elif cmd.action in RANKING_ACTIONS:
+        need(v.get("attest") is True and bool(v.get("reason")))
+        out["operation"]="RECORD_RANKING";out["ranking"]=v["ranking"]
     elif cmd.action in ("ARCHIVE","RESTORE","RETRACT_SUBMISSION","REQUEST_AWM_PREPARE"):
         need(v.get("attest") is True)
     else:raise FormError("Неподдерживаемое действие.")
@@ -94,7 +97,9 @@ def _tender(v,binding,contracts,history=()):
         awm_preparation_allowed=binding.organization_id=="arvectum" and v["service_kind"]=="WEB_MAINTENANCE" and v.get("reported_contract_state") is None,
         handoff_state=state,handoff_contract_id=cid,reported_contract_state=v.get("reported_contract_state"),reported_contract_kopecks=v.get("reported_contract_kopecks"),notes=v["notes"] or "",complaint_status=v["complaint_status"] or "",history=history,
         native_authority_id=ident.get("authority_id") or "",native_namespace=ident.get("namespace") or "",
-        native_lot_id=ident.get("lot_id") if native else None,native_lot_confirmed=native)
+        native_lot_id=ident.get("lot_id") if native else None,native_lot_confirmed=native,
+        owner_place=v.get("owner_place"),owner_place_evidence=v.get("owner_place_evidence"),
+        competitor_winner_kopecks=v.get("competitor_winner_kopecks"),competitor_winner_evidence=v.get("competitor_winner_evidence"))
 
 def _contract(v,binding,history=()):
     need(v["organization_id"]==binding.organization_id and v["currency"]=="RUB" and v["company"]=="arvectum"
@@ -106,9 +111,10 @@ def _contract(v,binding,history=()):
         activation_state="UNKNOWN",archived=v["business_phase"]=="ARCHIVED",notes=v.get("owner_notes") or "",history=history)
 
 class OwnerRegistryBridge:
-    def __init__(self,binding,tenders,contracts=None,after_contract_commit=None):
+    def __init__(self,binding,tenders,contracts=None,after_contract_commit=None,*,ranking_enabled=False):
         need(type(binding) is OwnerBinding and tenders.binding==binding)
         need(contracts is None or binding.organization_id=="arvectum" and contracts.binding==binding)
+        need(type(ranking_enabled) is bool);self.ranking_enabled=ranking_enabled
         self.binding=binding;self.tenders=tenders;self.contracts=contracts
         need(after_contract_commit is None or contracts is not None and callable(after_contract_commit))
         self.after_contract_commit=after_contract_commit;self.projection_notice=None
@@ -119,7 +125,7 @@ class OwnerRegistryBridge:
         contracts=tuple(_contract(v,self.binding,_history(self.contracts.history(v["contract_id"]))) for v in cv)
         tv=self.tenders.list();need(len(tv)==len({v["deal_id"] for v in tv}))
         tenders=tuple(_tender(v,self.binding,by,_history(self.tenders.history(v["deal_id"]))) for v in tv)
-        return RegistrySnapshot(self.binding.label,tenders,contracts,False,contract_writable=self.contracts is not None,projection_notice=self.projection_notice)
+        return RegistrySnapshot(self.binding.label,tenders,contracts,False,contract_writable=self.contracts is not None,projection_notice=self.projection_notice,ranking_enabled=self.ranking_enabled)
     def _publish_after_commit(self):
         if self.after_contract_commit is None:return
         try:
@@ -130,6 +136,7 @@ class OwnerRegistryBridge:
     def execute(self,cmd):
         need(type(cmd) is RegistryCommand and cmd.owner_identity_sha256==self.binding.owner_identity_sha256,"Нет доступа к реестру.")
         if cmd.entity=="tender":
+            need(cmd.action not in RANKING_ACTIONS or self.ranking_enabled,"Рейтинг не подключён.")
             v=self.tenders.command(tender_payload(cmd));need(v["organization_id"]==self.binding.organization_id)
             # UI does not ACK; exact internal domain consumer, if admitted, owns ACK.
             if cmd.action=="REQUEST_AWM_PREPARE":self._publish_after_commit()
@@ -237,7 +244,7 @@ class LocalContractPort:
 
 def compose_postgres_owner_registry(*,binding,principal,session_factory,ta_service,command_model,
                                     clock,conflict_errors=(),awm_domain=None,awm_repository=None,
-                                    handoff_module=None,writer_principal=None,after_contract_commit=None):
+                                    handoff_module=None,writer_principal=None,after_contract_commit=None,ranking_enabled=False):
     """Production-shaped composition for an explicitly admitted server.
     The caller supplies an authenticated principal, scoped PG session factory
     and exact reviewed domain modules. No connection string/credential lookup,
@@ -272,4 +279,4 @@ def compose_postgres_owner_registry(*,binding,principal,session_factory,ta_servi
         need(all(x is None for x in (awm_domain,awm_repository,handoff_module,writer_principal,after_contract_commit)))
         prepare=None;cp=None
     tp=LocalTenderPort(binding,principal,session_factory,ta_service,command_model,clock,conflict_errors,prepare)
-    return OwnerRegistryBridge(binding,tp,cp,after_contract_commit)
+    return OwnerRegistryBridge(binding,tp,cp,after_contract_commit,ranking_enabled=ranking_enabled)
