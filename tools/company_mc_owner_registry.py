@@ -215,7 +215,7 @@ def check(k,label):
 LAW_TEXT={"44":"44-ФЗ","223":"223-ФЗ","OTHER":"Иное","UNKNOWN":"Не указано"}
 SERVICE_TEXT={"WEB_MAINTENANCE":"Обслуживание сайтов","OTHER":"Иная закупка","UNKNOWN":"Не определено"}
 DEC_TEXT={"UNDECIDED":"Не решено","GO":"Участвовать","NO_GO":"Не участвовать","DEFER":"Отложено"}
-OUT_TEXT={"PENDING":"Ожидаем","WON":"Выиграно","LOST":"Проиграно","SECOND_PLACE":"2-е место","REJECTED":"Отклонено","CANCELLED":"Отменено","WITHDRAWN":"Отозвано"}
+OUT_TEXT={"PENDING":"Результат не зафиксирован","WON":"Выиграно","LOST":"Проиграно","SECOND_PLACE":"2-е место","REJECTED":"Отклонено","CANCELLED":"Отменено","WITHDRAWN":"Отозвано"}
 PHASE_TEXT={"PREPARATION":"Подготовка","AWAIT_EXECUTION":"Ожидает исполнения","EXECUTION":"Исполнение","COMPLETED":"Завершён","ARCHIVED":"Архив"}
 SIGNED_TEXT={"DRAFT":"Проект","SIGNED":"Подписан","UNKNOWN":"Не подтверждено"}
 HANDOFF={"NOT_REQUESTED":"Не создано","PENDING":"Подготовка ожидает создания","CREATED":"Подготовка создана","FAILED":"Не удалось создать подготовку","REVOKED":"Запрос подготовки отменён","REVIEW_REQUIRED":"Подготовка требует сверки"}
@@ -225,6 +225,33 @@ def history_section(events,revision):
     need(type(events) is tuple and len(events)<=100 and all(type(e) is RegistryEvent and type(e.revision) is int and 0<e.revision<=revision and e.action in ACTION_TEXT for e in events))
     if not events:return '<p class="muted">Подтверждённая история пока не передана.</p>'
     return '<details><summary>История изменений · '+str(len(events))+'</summary><ul>'+''.join('<li>'+esc(ACTION_TEXT[e.action])+' · версия '+str(e.revision)+' · '+esc(e.recorded_at_utc or "время не указано")+' · '+esc(e.provenance)+' — '+esc(e.reason)+'</li>' for e in events)+'</ul></details>'
+
+def tender_scope(r):
+    """Presentation only; no lifecycle mutation or submission inference."""
+    return "submitted" if r.submitted else "no-go" if r.decision=="NO_GO" else "reviewed"
+
+def tender_outcome_text(r):
+    if r.outcome!="PENDING":return OUT_TEXT[r.outcome]
+    if r.submitted:return "Ожидаем результат"
+    if r.decision=="NO_GO":return "Не подавались / NO-GO"
+    if r.decision=="UNDECIDED":return "Рассмотрено / решение не зафиксировано"
+    if r.decision=="DEFER":return "Рассмотрено / отложено"
+    return "Рассмотрено / решение участвовать; подача не зафиксирована"
+
+_FILTER_CSS=(
+    ".registry-filter{display:inline-block;width:auto;margin:.3rem .1rem .3rem .7rem}"
+    ".registry-filter-label{display:inline-block;cursor:pointer;margin:.4rem .3rem .4rem 0}"
+    "#registry-submitted:checked~.registry-cards>article:not([data-scope=submitted]),"
+    "#registry-reviewed:checked~.registry-cards>article:not([data-scope=reviewed]),"
+    "#registry-no-go:checked~.registry-cards>article:not([data-scope=no-go]){display:none}"
+)
+def tender_filter_controls(rows):
+    counts={k:sum(tender_scope(r)==k for r in rows) for k in ("submitted","reviewed","no-go")}
+    groups=(("all","Все",len(rows)),("submitted","Поданные",counts["submitted"]),("reviewed","Рассмотренные без подачи",counts["reviewed"]),("no-go","NO-GO без подачи",counts["no-go"]))
+    out=['<p class="muted">Быстрый фильтр реестра (включая архив). Категории считаются по факту подачи и решению владельца.</p>']
+    for k,label,count in groups:
+        out.append('<input class="registry-filter" type="radio" name="registry-filter" id="registry-'+k+'"'+(' checked' if k=="all" else '')+'><label class="registry-filter-label" for="registry-'+k+'">'+esc(label)+' ('+str(count)+')</label>')
+    return ''.join(out)+'<div class="registry-cards">'
 
 def render_registry(snapshot,secret,now):
     need(type(snapshot) is RegistrySnapshot and type(snapshot.synthetic) is bool and len(snapshot.tenders)<=1000 and len(snapshot.contracts)<=1000)
@@ -245,15 +272,17 @@ def render_registry(snapshot,secret,now):
     def contract_fields(r=None):
         v=r or ContractCard("",0,"","")
         return input_field("title","Название",v.title)+input_field("customer","Заказчик (если известен)",v.customer)+input_field("number","Номер договора",v.number)+input_field("amount","Сумма договора, ₽",money(v.amount_kopecks))+input_field("start_date","Начало",v.start_date,"date")+input_field("end_date","Окончание",v.end_date,"date")+input_field("signed_date","Дата договора (если известна)",v.signed_date,"date")+area("notes","Заметка",v.notes)
-    out=['<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Реестры AMC</title><style>'+_CSS+'</style></head><body><header><nav><a href="/">← AMC</a><a href="#tenders">Мои заявки</a><a href="#contracts">Договоры</a></nav><h1>Мои заявки и договоры</h1><p>'+esc(snapshot.organization_label)+'</p>']
+    out=['<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Реестры AMC</title><style>'+_CSS+_FILTER_CSS+'</style></head><body><header><nav><a href="/">← AMC</a><a href="#tenders">Мои заявки</a><a href="#contracts">Договоры</a></nav><h1>Мои заявки и договоры</h1><p>'+esc(snapshot.organization_label)+'</p>']
     if snapshot.synthetic:out.append('<p><strong>Демонстрационный режим. Только тестовые карточки, не рабочая база.</strong></p>')
     if snapshot.projection_notice:
         need(snapshot.projection_notice in ("STALE_CANDIDATE","CONFLICT","BUSY","UNAVAILABLE","UNCONFIRMED_READBACK"))
         out.append('<p>Изменение сохранено в базе. Обновление панели AWM пока не подтверждено; запись остаётся в реестре.</p>')
     out.append('</header><main><section id="tenders"><h2>Мои заявки</h2><p>Ручной реестр участия. Автоматическая выдача DTR не меняет эти статусы.</p><div class="card"><details><summary>Добавить закупку</summary>'+form("tender","CREATE","",0,tender_fields(),"Добавить")+'</details></div>')
+    need(all(type(r) is TenderCard and type(r.submitted) is bool for r in snapshot.tenders))
+    out.append(tender_filter_controls(snapshot.tenders))
     for r in snapshot.tenders:
         need(type(r) is TenderCard and ID.fullmatch(r.deal_id) and type(r.revision) is int and r.revision>0 and r.decision in DEC_TEXT and r.outcome in OUT_TEXT and r.handoff_state in HANDOFF)
-        out.append('<article class="card"><h3>'+esc(r.title)+'</h3><p>'+esc(r.buyer)+' · '+esc(LAW_TEXT.get(r.law,"Режим не указан"))+' · '+esc(r.native_id or r.reported_procedure_id or "Ручная карточка")+'</p><p>НМЦ: '+esc(money(r.nmc_kopecks) or "не указана")+' ₽ · Предложение: '+esc(money(r.offer_kopecks) or "не указано")+' ₽ · '+esc(OUT_TEXT[r.outcome])+' · Результат, ₽: '+esc(money(r.award_kopecks) or "не указано")+'</p><p>Подача: '+esc(r.submitted_instant or r.submitted_date or ("подана; дата не указана" if r.submitted else "не внесена"))+' · Решение: '+esc(DEC_TEXT[r.decision])+' · '+esc(HANDOFF[r.handoff_state])+'</p>')
+        out.append('<article class="card" data-scope="'+tender_scope(r)+'"><h3>'+esc(r.title)+'</h3><p>'+esc(r.buyer)+' · '+esc(LAW_TEXT.get(r.law,"Режим не указан"))+' · '+esc(r.native_id or r.reported_procedure_id or "Ручная карточка")+'</p><p>НМЦ: '+esc(money(r.nmc_kopecks) or "не указана")+' ₽ · Предложение: '+esc(money(r.offer_kopecks) or "не указано")+' ₽ · '+esc(tender_outcome_text(r))+' · Результат, ₽: '+esc(money(r.award_kopecks) or "не указано")+'</p><p>Подача: '+esc(r.submitted_instant or r.submitted_date or ("подана; дата не указана" if r.submitted else "не зафиксирована"))+' · Решение: '+esc(DEC_TEXT[r.decision])+' · '+esc(HANDOFF[r.handoff_state])+'</p>')
         for label,url in (("Источник",r.source_url),("ЕИС (ручная)",r.reported_eis_url),("ЭТП (ручная)",r.reported_etp_url)):
             if url:
                 try:u=safe_url(url)
@@ -275,7 +304,7 @@ def render_registry(snapshot,secret,now):
             out.append('<details><summary>Создать договор</summary><p>Создаётся только запрос подготовки AWM, мониторинг не запускается.</p>'+form("tender","REQUEST_AWM_PREPARE",r.deal_id,r.revision,reason()+attest(),"Создать договор")+'</details>')
         out.append(history_section(r.history,r.revision))
         out.append('<details><summary>Архив</summary>'+toggle("tender",r.deal_id,r.revision,r.archived or r.archive_date)+'</details></article>')
-    out.append('</section><section id="contracts"><h2>Договоры</h2>')
+    out.append('</div></section><section id="contracts"><h2>Договоры</h2>')
     if snapshot.contract_writable:out.append('<div class="card"><details><summary>Добавить договор вручную</summary>'+form("contract","CREATE","",0,contract_fields(),"Создать договор")+'</details></div>')
     else:out.append('<p class="muted">Договорный реестр для этой организации не подключён.</p>')
     for r in snapshot.contracts:
