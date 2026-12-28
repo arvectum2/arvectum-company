@@ -10,7 +10,7 @@ TOKEN_SECONDS=900
 ID=re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
 RANKING_ACTIONS={"RECORD_OWNER_PLACE","CLEAR_OWNER_PLACE","RECORD_COMPETITOR_WINNER_PRICE","CLEAR_COMPETITOR_WINNER_PRICE"}
 ACTIONS={
-    "tender":{"CREATE","EDIT","RECORD_SUBMITTED","RETRACT_SUBMISSION","RECORD_DECISION","RECORD_OUTCOME","REQUEST_AWM_PREPARE","ARCHIVE","RESTORE"}|RANKING_ACTIONS,
+    "tender":{"CREATE","ADD_MISSING","EDIT","RECORD_SUBMITTED","RETRACT_SUBMISSION","RECORD_DECISION","RECORD_OUTCOME","REQUEST_AWM_PREPARE","ARCHIVE","RESTORE"}|RANKING_ACTIONS,
     "contract":{"CREATE","EDIT","RECORD_PHASE","RECORD_SIGNATURE","ARCHIVE","RESTORE"},
 }
 LAWS={"44","223","OTHER","UNKNOWN"}
@@ -226,6 +226,7 @@ class RegistryResult:
     record_id:str
     revision:int
     handoff_state:str|None=None
+    mutation_readback:object=None
 class RegistryService(Protocol):
     """Bound to an owner-admitted organization, not supplied by browser."""
     def snapshot(self)->RegistrySnapshot:...
@@ -248,7 +249,7 @@ FIELDSETS={
  ("contract","RECORD_PHASE"):{"phase","reason","attest"},
  ("contract","RECORD_SIGNATURE"):{"signed_state","signed_date","reason","attest"},
 }
-def parse_command(body,secret,owner_hash,now,*,ranking_enabled=False):
+def parse_command(body,secret,owner_hash,now,*,ranking_enabled=False,append_enabled=False):
     need(type(body) is bytes and 0<len(body)<=MAX_BODY)
     try:pairs=parse_qsl(body.decode("ascii"),encoding="utf-8",errors="strict",strict_parsing=True,keep_blank_values=True,max_num_fields=24)
     except (ValueError,UnicodeError):raise FormError() from None
@@ -261,6 +262,25 @@ def parse_command(body,secret,owner_hash,now,*,ranking_enabled=False):
     need(int(now.timestamp())<=int(expiry)<=int(now.timestamp())+TOKEN_SECONDS,"Форма устарела, откройте заново.")
     msg="|".join((entity,action,rid,rev,idem,expiry))
     need(re.fullmatch(r"[0-9a-f]{64}",f["csrf"]) and hmac.compare_digest(hmac.new(secret,msg.encode(),hashlib.sha256).hexdigest(),f["csrf"]),"Подтверждение формы недействительно.")
+    if action=="ADD_MISSING":
+        need(entity=="tender" and append_enabled,"Режим дополнения не подключён.")
+        allowed={"buyer","source","source_url","reported_eis_url","reported_etp_url","nmc","notes","reason"}
+        need(set(f)-COMMON<=allowed)
+        v={}
+        for k in sorted((set(f)-COMMON)-{"reason"}):
+            raw=f[k]
+            if k=="nmc":
+                val=amount(raw)
+                if val is not None:need(val>0);v["nmc_kopecks"]=val
+            elif k in {"source_url","reported_eis_url","reported_etp_url"}:
+                val=safe_url(raw)
+                if val is not None:v[k]=val
+            else:
+                val=text(raw,2048 if k=="notes" else 300)
+                if val:v[k]=val
+        need(bool(v),"Укажите хотя бы одно отсутствующее сведение.")
+        v["reason"]=text(f.get("reason",""),2048) or "Дополнение владельцем"
+        return RegistryCommand(entity,action,rid,int(rev),idem,v,owner_hash,datetime.fromtimestamp(int(expiry)-TOKEN_SECONDS,timezone.utc).isoformat())
     if action in RANKING_ACTIONS:
         need(entity=="tender" and ranking_enabled,"Рейтинг не подключён.")
         return _parse_ranking_form(f,entity,action,rid,int(rev),idem,owner_hash,int(expiry))
@@ -362,7 +382,7 @@ def tender_filter_controls(rows):
         out.append('<input class="registry-filter" type="radio" name="registry-filter" id="registry-'+k+'"'+(' checked' if k=="all" else '')+'><label class="registry-filter-label" for="registry-'+k+'">'+esc(label)+' ('+str(count)+')</label>')
     return ''.join(out)+'<div class="registry-cards">'
 
-def render_registry(snapshot,secret,now,*,query=None,analysis_enabled=False,mutation_policy=None):
+def render_registry(snapshot,secret,now,*,query=None,analysis_enabled=False,mutation_policy=None,append_enabled=False):
     need(type(snapshot) is RegistrySnapshot and type(snapshot.synthetic) is bool and len(snapshot.tenders)<=1000 and len(snapshot.contracts)<=1000)
     contract_ids={r.contract_id for r in snapshot.contracts if type(r) is ContractCard}
     def form(entity,action,record_id,rev,body,button):
@@ -382,6 +402,15 @@ def render_registry(snapshot,secret,now,*,query=None,analysis_enabled=False,muta
         return ('<div class="muted"><p>Поля возможного дополнения (проверяется история): '+esc(", ".join(missing) or "нет пустых полей")+
             '.</p><p>'+esc(field_hint(currently_missing=True))+'</p><p>Поля, где возможна замена: '+
             esc(", ".join(existing) or "нет заполненных полей")+'. '+esc(field_hint(currently_missing=False))+'</p></div>')
+    def missing_fields(r):
+        if not append_enabled:return ""
+        vals=(("buyer","Заказчик",r.buyer),("source","Источник",r.source),("source_url","Основная HTTPS-ссылка",r.source_url),
+              ("reported_eis_url","Ссылка ЕИС",r.reported_eis_url),("reported_etp_url","Ссылка ЭТП",r.reported_etp_url),
+              ("nmc","НМЦ, ₽",r.nmc_kopecks),("notes","Заметка",r.notes))
+        body="".join(area(k,label) if k=="notes" else input_field(k,label,kind="url" if "url" in k else "text")
+            for k,label,v in vals if v is None or v=="")
+        if not body:return ""
+        return '<details><summary>Добавить отсутствующие сведения</summary><p>Реестр проверит всю историю. Уже существовавшее значение не заменяется.</p>'+form("tender","ADD_MISSING",r.deal_id,r.revision,body+area("reason","Комментарий (необязательно)"),"Дополнить")+'</details>'
     def tender_fields(r=None):
         v=r or TenderCard("",0,"","")
         fields=input_field("title","Название",v.title,required=True)+input_field("buyer","Заказчик (если известен)",v.buyer)
@@ -459,7 +488,7 @@ def render_registry(snapshot,secret,now,*,query=None,analysis_enabled=False,muta
         if r.complaint_status:out.append('<p>Жалоба (ручная отметка): '+esc(r.complaint_status)+'</p>')
         if r.archived or r.archive_date:out.append('<p>Архив: '+esc(r.archive_date or "дата не передана")+'</p>')
         else:
-            out.append('<details><summary>Редактировать</summary>'+edit_policy_hints(r)+form("tender","EDIT",r.deal_id,r.revision,tender_fields(r),"Сохранить")+'</details>')
+            out.append(missing_fields(r)+'<details><summary>Редактировать</summary>'+edit_policy_hints(r)+form("tender","EDIT",r.deal_id,r.revision,tender_fields(r),"Сохранить")+'</details>')
             out.append('<details><summary>Записать подачу</summary>'+form("tender","RECORD_SUBMITTED",r.deal_id,r.revision,input_field("offer","Фактическая цена, ₽ (если известна)",money(r.offer_kopecks))+input_field("submitted_date","Дата подачи (если известна)",r.submitted_date,"date")+reason()+attest(),"Сохранить факт подачи")+'</details>')
             if r.submitted and r.outcome=="PENDING":
                 out.append('<details><summary>Исправить ошибочно записанную подачу</summary>'+form("tender","RETRACT_SUBMISSION",r.deal_id,r.revision,reason()+attest(),"Отозвать факт подачи в реестре")+'</details>')
@@ -476,7 +505,7 @@ def render_registry(snapshot,secret,now,*,query=None,analysis_enabled=False,muta
         need(type(r) is ContractCard and ID.fullmatch(r.contract_id) and type(r.revision) is int and r.revision>0 and r.phase in PHASE_TEXT and r.signed_state in SIGNED_TEXT and r.activation_state in ACTIVATION)
         out.append('<article class="card" id="contract-'+esc(r.contract_id)+'"><h3>'+esc(r.title or "Договор без названия")+'</h3><p>'+esc(r.customer)+' · '+esc(r.number or "Номер не указан")+' · '+esc(PHASE_TEXT[r.phase])+' · '+esc(SIGNED_TEXT[r.signed_state])+'</p><p>Сумма: '+esc(money(r.amount_kopecks) or "не указана")+' ₽ · Связь с закупкой: '+esc(r.linked_deal_id or "нет")+'</p><p class="muted">Рабочий мониторинг задаётся отдельно в AWM. Этот реестр его не запускает.</p>')
         if snapshot.contract_writable and not (r.archived or r.archive_date):
-            out.append('<details><summary>Редактировать</summary>'+('<p class="muted">Замена существующих сведений договора требует защищённой копии. Проверка истории не подключается этим отображением.</p>' if mutation_policy is not None else "")+form("contract","EDIT",r.contract_id,r.revision,contract_fields(r),"Сохранить")+'</details>')
+            out.append('<details><summary>Редактировать</summary>'+('<p class="muted">Договоры AWM имеют отдельный процесс. Новый режим защищённой замены закупок на них не распространяется.</p>' if mutation_policy is not None else "")+form("contract","EDIT",r.contract_id,r.revision,contract_fields(r),"Сохранить")+'</details>')
             out.append('<details><summary>Фаза договора</summary>'+form("contract","RECORD_PHASE",r.contract_id,r.revision,select("phase","Фаза",{k:v for k,v in PHASE_TEXT.items() if k!="ARCHIVED"},r.phase)+reason()+attest(),"Сохранить фазу")+'</details>')
             if r.signed_state!="SIGNED":
                 out.append('<details><summary>Отметить подписание</summary>'+form("contract","RECORD_SIGNATURE",r.contract_id,r.revision,select("signed_state","Подписание",SIGNED_TEXT,r.signed_state)+input_field("signed_date","Дата (если известна)",r.signed_date,"date")+reason()+attest(),"Сохранить факт")+'</details>')

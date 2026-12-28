@@ -92,6 +92,7 @@ class AnalysisCard:
     synthetic:bool=False
     archived:bool=False
     catalog_version:str|None=None
+    registry_revision:int|None=None
 
 @dataclass(frozen=True)
 class Predicate:
@@ -136,11 +137,13 @@ class AnalysisCommand:
     value:object
     reason:str
     owner_identity_sha256:str
+    expected_registry_revision:int|None=None
 
 @dataclass(frozen=True)
 class AnalysisResult:
     deal_id:str
     analysis_revision:int
+    mutation_readback:object=None
 
 class AnalysisService(Protocol):
     """Scope is injected by the verified server; never selected by the browser."""
@@ -311,32 +314,38 @@ def form_value(v,s):
     if s.kind=="MONEY":return money_raw(v) if isinstance(v,dict) and type(v.get("minor")) is int and isinstance(v.get("currency"),str) else ""
     return str(v)
 
-def issue(secret,op,card,s,item_id,now):
-    need(op in ("SET_OVERRIDE","CLEAR_OVERRIDE") and editable(s))
+def issue(secret,op,card,s,item_id,now,*,protected=False):
+    need(op in ("SET_OVERRIDE","CLEAR_OVERRIDE","ADD_MISSING_OVERRIDE") and editable(s) and (op!="ADD_MISSING_OVERRIDE" or protected))
     idem=secrets.token_hex(16);expiry=int(now.timestamp())+TOKEN_SECONDS
     fields={"operation":op,"deal_id":card.deal_id,"field_id":s.field_id,"item_id":item_id or "",
             "expected_revision":str(card.analysis_revision),"idempotency_key":idem,"expires":str(expiry)}
+    if protected:
+        need(type(card.registry_revision) is int and card.registry_revision>0,"Версия закупки не установлена.")
+        fields["expected_registry_revision"]=str(card.registry_revision)
     sig="|".join(fields.values())
     return dict(fields,csrf=hmac.new(secret,sig.encode(),hashlib.sha256).hexdigest())
 
 CORE=("operation","deal_id","field_id","item_id","expected_revision","idempotency_key","expires")
-def parse_command(body,secret,owner_hash,now,specs):
+def parse_command(body,secret,owner_hash,now,specs,*,protected=False):
     need(type(body) is bytes and 0<len(body)<=MAX_BODY)
     try:pairs=raw_pairs(body.decode("ascii"),MAX_BODY,16)
     except UnicodeError:raise FormError() from None
-    f=dict(pairs);need(len(f)==len(pairs) and set(CORE)|{"csrf","reason"}<=set(f))
-    op=f["operation"];need(op in ("SET_OVERRIDE","CLEAR_OVERRIDE"))
-    need(set(f)==set(CORE)|{"csrf","reason"}|({"state","value"} if op=="SET_OVERRIDE" else set()))
+    fields=CORE+("expected_registry_revision",) if protected else CORE
+    f=dict(pairs);need(len(f)==len(pairs) and set(fields)|{"csrf","reason"}<=set(f))
+    op=f["operation"];need(op in ("SET_OVERRIDE","CLEAR_OVERRIDE","ADD_MISSING_OVERRIDE") and (op!="ADD_MISSING_OVERRIDE" or protected))
+    need(set(f)==set(fields)|{"csrf","reason"}|({"state","value"} if op in ("SET_OVERRIDE","ADD_MISSING_OVERRIDE") else set()))
     sm=specs_map(specs);fid=f["field_id"];need(fid in sm and editable(sm[fid]),"Это поле нельзя менять здесь.")
     rid=f["deal_id"];item=f["item_id"];need(RECORD_ID.fullmatch(rid) and (bool(RECORD_ID.fullmatch(item)) if sm[fid].repeatable else not item))
     rev=f["expected_revision"];idem=f["idempotency_key"];exp=f["expires"]
     need(re.fullmatch(r"0|[1-9]\d{0,9}",rev) and re.fullmatch(r"[0-9a-f]{32}",idem) and re.fullmatch(r"\d{1,12}",exp))
     need(int(now.timestamp())<=int(exp)<=int(now.timestamp())+TOKEN_SECONDS,"Форма устарела.")
-    sig="|".join(f[k] for k in CORE)
+    if protected:need(re.fullmatch(r"[1-9]\d{0,9}",f["expected_registry_revision"]))
+    sig="|".join(f[k] for k in fields)
     need(re.fullmatch(r"[0-9a-f]{64}",f["csrf"]) and hmac.compare_digest(hmac.new(secret,sig.encode(),hashlib.sha256).hexdigest(),f["csrf"]),"Подтверждение формы недействительно.")
     reason=text(f["reason"],1024,True)
-    state=f.get("state");value=value_from_state(sm[fid],state,f["value"]) if op=="SET_OVERRIDE" else None
-    return AnalysisCommand(rid,fid,item or None,int(rev),idem,op,state,value,reason,owner_hash)
+    state=f.get("state");value=value_from_state(sm[fid],state,f["value"]) if op in ("SET_OVERRIDE","ADD_MISSING_OVERRIDE") else None
+    if op=="ADD_MISSING_OVERRIDE":need(state in ("KNOWN","NOT_APPLICABLE"),"Укажите новое значение либо явно не применимо.")
+    return AnalysisCommand(rid,fid,item or None,int(rev),idem,op,state,value,reason,owner_hash,int(f["expected_registry_revision"]) if protected else None)
 
 def display(s,o):
     if o.state!="KNOWN":return STATES[o.state]
@@ -516,7 +525,7 @@ def observation_detail(s,o,label):
         out.append('</details>')
     return ''.join(out)+'</div>'
 
-def field_detail(s,f,card,secret,now,*,mutation_policy=None):
+def field_detail(s,f,card,secret,now,*,mutation_policy=None,protected=False,append_enabled=False):
     o=f.effective if f else Observation("UNKNOWN");item=f.item_id if f else None
     out=['<div class="field"><div><strong>'+esc(s.label)+'</strong>']
     if item:out.append('<div class="meta">Позиция '+esc(item)+'</div>')
@@ -537,13 +546,18 @@ def field_detail(s,f,card,secret,now,*,mutation_policy=None):
         if mutation_policy is not None:
             from tools.company_mc_owner_mutation_policy import field_hint
             out.append('<p class="meta">'+esc(field_hint(currently_missing=o.state=="UNKNOWN" and (not f or not f.owner_override)))+'</p>')
-        out.append(hidden(issue(secret,"SET_OVERRIDE",card,s,item,now)))
+        out.append(hidden(issue(secret,"SET_OVERRIDE",card,s,item,now,protected=protected)))
         edit_state=o.state if o.state!="CONFLICT" else "UNKNOWN"
         out.append(select("state","Статус",{k:v for k,v in STATES.items() if k!="CONFLICT"},edit_state)+editable_value(s,o)+area("reason","Основание ручной правки"))
         out.append('<button>Сохранить ручное значение</button></form>')
         if f and f.owner_override:
-            out.append('<form method="post" action="'+PATH+'">'+hidden(issue(secret,"CLEAR_OVERRIDE",card,s,item,now))+area("reason","Причина снятия ручного значения")+'<button>Вернуть значение из источника</button></form>')
+            out.append('<form method="post" action="'+PATH+'">'+hidden(issue(secret,"CLEAR_OVERRIDE",card,s,item,now,protected=protected))+area("reason","Причина снятия ручного значения")+'<button>Вернуть значение из источника</button></form>')
         out.append('</details>')
+        if append_enabled and protected and o.state=="UNKNOWN" and (f is None or f.owner_override is None):
+            out.append('<details><summary>Добавить отсутствующее значение</summary><p class="meta">Реестр проверит историю; ранее существовавшее значение требует защищённой замены.</p><form method="post" action="'+PATH+'">'+
+                hidden(issue(secret,"ADD_MISSING_OVERRIDE",card,s,item,now,protected=True))+
+                select("state","Статус",{"KNOWN":STATES["KNOWN"],"NOT_APPLICABLE":STATES["NOT_APPLICABLE"]},"KNOWN")+
+                editable_value(s,Observation("UNKNOWN"))+area("reason","Основание нового значения")+'<button>Дополнить</button></form></details>')
     elif not editable(s):
         label=("Расчёт / рекомендация AI, не факт подачи или цена заявки." if s.field_id in PHASE2_AI_FIELDS
             else "Ручная отметка владельца, независимо не проверена; изменение в исходной карточке." if s.field_id in ("decision.owner_place","economics.competitor_winner_price")
@@ -552,7 +566,7 @@ def field_detail(s,f,card,secret,now,*,mutation_policy=None):
         out.append('<p class="meta">'+esc(label)+'</p>')
     return ''.join(out)+'</div></div>'
 
-def render_card(card,specs,secret,now,*,synthetic=False,mutation_policy=None):
+def render_card(card,specs,secret,now,*,synthetic=False,mutation_policy=None,protected=False,append_enabled=False):
     sm=specs_map(specs);fields=validate_card(card,sm)
     out=[html_start("Карточка анализа"),'<p><a href="'+PATH+'">← Все карточки и фильтры</a> · <a href="/registry#tender-'+esc(card.deal_id)+'">Карточка в реестре</a></p><div class="card"><h2>'+esc(card.title)+'</h2><p>'+esc(card.buyer)+'</p><p class="meta">Версия анализа: '+str(card.analysis_revision)+' · отдельна от жизненного цикла закупки.</p></div>']
     if card.catalog_version is not None:
@@ -580,12 +594,12 @@ def render_card(card,specs,secret,now,*,synthetic=False,mutation_policy=None):
                 out.append('<h3>Позиция '+str(i)+'</h3>')
                 for s in ss:
                     f=fields.get((s.field_id,item),FieldValue(s.field_id,item,(),None,Observation("UNKNOWN")))
-                    out.append(field_detail(s,f,card,secret,now,mutation_policy=mutation_policy))
+                    out.append(field_detail(s,f,card,secret,now,mutation_policy=mutation_policy,protected=protected,append_enabled=append_enabled))
             first=next((s for s in ss if editable(s)),None)
             if first and not card.archived:
                 item='manual:'+str(uuid.uuid4())
-                out.append('<details><summary>Добавить позицию</summary><p class="meta">Заполните первое поле и сохраните. Остальные поля той же позиции станут доступны после сохранения.</p><form method="post" action="'+PATH+'">'+hidden(issue(secret,"SET_OVERRIDE",card,first,item,now))+hidden({"state":"KNOWN"})+editable_value(first,Observation("UNKNOWN"))+area("reason","Основание новой позиции")+'<button>Добавить позицию</button></form></details>')
+                out.append('<details><summary>Добавить позицию</summary><p class="meta">Заполните первое поле и сохраните. Остальные поля той же позиции станут доступны после сохранения.</p><form method="post" action="'+PATH+'">'+hidden(issue(secret,"ADD_MISSING_OVERRIDE" if protected and append_enabled else "SET_OVERRIDE",card,first,item,now,protected=protected))+hidden({"state":"KNOWN"})+editable_value(first,Observation("UNKNOWN"))+area("reason","Основание новой позиции")+'<button>Добавить позицию</button></form></details>')
         else:
-            for s in ss:out.append(field_detail(s,fields.get((s.field_id,None)),card,secret,now,mutation_policy=mutation_policy))
+            for s in ss:out.append(field_detail(s,fields.get((s.field_id,None)),card,secret,now,mutation_policy=mutation_policy,protected=protected,append_enabled=append_enabled))
         out.append('</details>')
     return ''.join(out)+'</div></main></body></html>'

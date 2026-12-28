@@ -157,6 +157,18 @@ def handler_for(config,registry_service=None,analysis_service=None,tender_approv
             and tender_approval_service.binding.owner_identity_sha256==config["owner_login_sha256"]==registry_service.binding.owner_identity_sha256
             and tender_approval_service.binding.actor_id==registry_service.binding.actor_id)
     approval_secret=os.urandom(32) if tender_approval_service is not None else None
+    def mutation_view(service):
+        if getattr(service,"protected_mutations_required",False) is not True:return None
+        from tools.company_mc_owner_mutation_policy import MutationPolicyView
+        return MutationPolicyView(getattr(service,"append_enabled",False) is True,getattr(service,"protected_enabled",False) is True)
+    def mutation_result_body(readback,record_kind,record_id,revision):
+        from html import escape
+        from urllib.parse import urlencode
+        from tools.company_mc_owner_mutation_policy import MutationReadback,render_mutation_readback,safe_id
+        req(type(readback) is MutationReadback and (readback.record_kind,readback.record_id,readback.current_revision)==(record_kind,record_id,revision) and safe_id(record_id))
+        link="/registry/analysis?"+urlencode({"deal_id":record_id}) if record_kind=="analysis" else "/registry#tender-"+record_id
+        return ('<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Результат сохранения</title><h1>Результат операции</h1>'+
+                render_mutation_readback(readback)+'<p><a href="'+escape(link,quote=True)+'">Открыть актуальную карточку</a></p></html>').encode()
     class Owner(BaseHTTPRequestHandler):
         server_version="AMC";sys_version=""
         def log_message(self,*args):pass
@@ -197,7 +209,9 @@ def handler_for(config,registry_service=None,analysis_service=None,tender_approv
                     specs=analysis_service.catalog();q=parse_query(self.path.partition("?")[2],specs)
                     if self.command=="HEAD":return self.reply(200,b"",kind="text/html; charset=utf-8",registry=True)
                     if type(q) is AnalysisQuery:body=render_page(analysis_service.search(q),q,specs)
-                    else:body=render_card(analysis_service.get(q),specs,analysis_secret,datetime.now(timezone.utc))
+                    else:body=render_card(analysis_service.get(q),specs,analysis_secret,datetime.now(timezone.utc),
+                        mutation_policy=mutation_view(analysis_service),protected=getattr(analysis_service,"protected_mutations_required",False) is True,
+                        append_enabled=getattr(analysis_service,"append_enabled",False) is True)
                     return self.reply(200,body.encode(),"text/html; charset=utf-8",registry=True)
                 except FormError:return self.reply(400,"Некорректный фильтр или сортировка. Откройте /registry/analysis.".encode(),registry=True)
                 except RegistryConflict:return self.reply(409,"Выборка изменилась. Откройте первую страницу.".encode(),registry=True)
@@ -209,7 +223,8 @@ def handler_for(config,registry_service=None,analysis_service=None,tender_approv
                 if self.command=="HEAD":return self.reply(200,b"",kind="text/html; charset=utf-8",registry=True)
                 try:
                     body=render_registry(registry_service.snapshot(),registry_secret,datetime.now(timezone.utc),
-                        query=query,analysis_enabled=analysis_service is not None).encode("utf-8")
+                        query=query,analysis_enabled=analysis_service is not None,mutation_policy=mutation_view(registry_service),
+                        append_enabled=getattr(registry_service,"append_enabled",False) is True).encode("utf-8")
                     if analysis_service is not None:
                         marker=b'<main>';req(body.count(marker)==1);body=body.replace(marker,marker+b'<p><a href="/registry/analysis">'+ "Анализ закупок: поля и фильтры".encode()+b'</a></p>',1)
                     if tender_approval_service is not None:
@@ -241,6 +256,7 @@ def handler_for(config,registry_service=None,analysis_service=None,tender_approv
             ct=self.headers.get_all("Content-Type",[])
             lengths=self.headers.get_all("Content-Length",[])
             from tools.company_mc_owner_registry import parse_command,MAX_BODY,FormError,RegistryConflict,RegistryResult
+            from tools.company_mc_owner_ui_mutation_bridge import MutationReadbackUncertain
             if len(ct)!=1 or ct[0].split(";")[0]!="application/x-www-form-urlencoded" or len(lengths)!=1 or not re.fullmatch(r"[0-9]{1,6}",lengths[0]):
                 return self.reply(400,b"Invalid form")
             length=int(lengths[0])
@@ -267,12 +283,18 @@ def handler_for(config,registry_service=None,analysis_service=None,tender_approv
                 if is_analysis:
                     from tools.company_mc_owner_analysis import parse_command as parse_analysis,AnalysisResult,PATH
                     from urllib.parse import urlencode
-                    cmd=parse_analysis(body,analysis_secret,config["owner_login_sha256"],datetime.now(timezone.utc),analysis_service.catalog())
+                    cmd=parse_analysis(body,analysis_secret,config["owner_login_sha256"],datetime.now(timezone.utc),analysis_service.catalog(),protected=getattr(analysis_service,"protected_mutations_required",False) is True)
                     result=analysis_service.execute(cmd);req(type(result) is AnalysisResult and result.deal_id==cmd.deal_id and result.analysis_revision>0)
+                    if result.mutation_readback is not None:
+                        return self.reply(200,mutation_result_body(result.mutation_readback,"analysis",result.deal_id,result.analysis_revision),"text/html; charset=utf-8",registry=True)
                     return self.reply(303,b"",registry=True,location=PATH+"?"+urlencode({"deal_id":result.deal_id}))
-                result=registry_service.execute(parse_command(body,registry_secret,config["owner_login_sha256"],datetime.now(timezone.utc),ranking_enabled=getattr(registry_service,"ranking_enabled",False) is True))
+                result=registry_service.execute(parse_command(body,registry_secret,config["owner_login_sha256"],datetime.now(timezone.utc),ranking_enabled=getattr(registry_service,"ranking_enabled",False) is True,append_enabled=getattr(registry_service,"append_enabled",False) is True))
                 req(type(result) is RegistryResult and result.revision>0)
+                if result.mutation_readback is not None:
+                    return self.reply(200,mutation_result_body(result.mutation_readback,"tender",result.record_id,result.revision),"text/html; charset=utf-8",registry=True)
                 return self.reply(303,b"",registry=True,redirect=True)
+            except MutationReadbackUncertain:
+                return self.reply(409,'<!doctype html><meta charset="utf-8"><h1>Результат не подтверждён</h1><p>Сохранение могло завершиться. Не повторяйте операцию вслепую.</p><a href="/registry">Открыть реестр и проверить карточку</a>'.encode(),"text/html; charset=utf-8",registry=True)
             except FormError as e:
                 from html import escape
                 h=('<!doctype html><meta charset="utf-8"><h1>Не удалось сохранить</h1><p>'+escape(str(e))+'</p><a href="/registry">Открыть свежую форму</a>').encode()

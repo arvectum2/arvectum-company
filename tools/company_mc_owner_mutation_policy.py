@@ -49,6 +49,7 @@ class MutationReadback:
     preimage:PreimageReceipt|None=None
     preimage_backup_state:str|None=None
     replayed:bool=False
+    domain_no_change:bool=False
 
 @dataclass(frozen=True)
 class AppendExpectation:
@@ -75,7 +76,7 @@ def valid_preimage(receipt,result):
     return (type(receipt) is PreimageReceipt and receipt.state=="VERIFIED" and receipt.retained_payload_verified is True
         and receipt.record_kind==result.record_kind and receipt.record_id==result.record_id
         and type(receipt.previous_revision) is int and receipt.previous_revision==result.before_revision
-        and receipt.previous_revision>0 and safe_id(receipt.receipt_id)
+        and receipt.previous_revision>=(0 if result.record_kind=="analysis" else 1) and safe_id(receipt.receipt_id)
         and type(receipt.preimage_sha256) is str and bool(SHA.fullmatch(receipt.preimage_sha256)))
 
 def _revisions(result):
@@ -187,7 +188,7 @@ def from_domain_append_readback(payload,*,expected):
             addresses=tuple(_analysis_key({k:f.get(k) for k in ("field_id","item_id")}) if type(f) is dict and {"field_id","item_id"}<=set(f) else None for f in rows)
             if any(x is None for x in addresses) or len(set(addresses))!=len(addresses) or not set(requested)<=set(addresses):return None
     r=MutationReadback(record_kind,d["deal_id"],kind,payload["state"],d["before_revision"],d["after_revision"],
-        d["current_revision"],tuple(ids),tuple(pins),preimage_backup_state="NOT_REQUIRED",replayed=d["replayed"])
+        d["current_revision"],tuple(ids),tuple(pins),preimage_backup_state="NOT_REQUIRED",replayed=d["replayed"],domain_no_change=d["no_change"])
     if not _revisions(r) or not _events(r):return None
     if kind=="NO_CHANGE":
         if r.after_revision!=r.before_revision:return None
@@ -200,7 +201,7 @@ def render_mutation_readback(result):
     if type(result) is not MutationReadback:
         return '<p class="muted">Результат операции не подтверждён.</p>'
     if not (result.record_kind in ("tender","contract","analysis") and safe_id(result.record_id)
-        and type(result.replayed) is bool and _revisions(result) and _events(result)):
+        and type(result.replayed) is bool and type(result.domain_no_change) is bool and _revisions(result) and _events(result)):
         return '<p class="muted">Результат операции не подтверждён.</p>'
     kind=result.change_kind
     if kind=="NO_CHANGE" and result.state=="READBACK_PASS" and result.after_revision==result.before_revision and result.preimage is None and result.preimage_backup_state=="NOT_REQUIRED":
@@ -227,6 +228,7 @@ def render_mutation_readback(result):
         p=result.preimage
         title={"REPLACE_EXISTING":"Существующие сведения изменены.","CLEAR_EXISTING":"Ручное значение снято; история сохранена.",
                "ARCHIVE":"Карточка архивирована; удаление не выполнялось.","RESTORE":"Карточка восстановлена из архива."}[kind]
+        if result.domain_no_change:title="Сведения не изменились; версия и история записаны."
         return ('<p class="mutation-result">'+title+suffix+
             ' Защищённая копия версии '+str(p.previous_revision)+' подтверждена; квитанция '+escape(p.receipt_id)+
             '.</p>')
@@ -235,11 +237,13 @@ def render_mutation_readback(result):
 def render_policy(view,*,scope=()):
     if type(view) is not MutationPolicyView or type(view.backend_policy_admitted) is not bool or type(view.protected_policy_admitted) is not bool:
         raise ValueError("mutation policy view")
-    if not view.backend_policy_admitted:
+    if not view.backend_policy_admitted and not view.protected_policy_admitted:
         return ('<p class="muted">Дополнение и замена разделены в проекте интерфейса. Проверка истории и отдельной '
                 'защищённой копии перед заменой ещё не подключена; не считайте историю резервной копией.</p>')
-    out=('<p class="muted">Дополнение — ранее отсутствовавшие сведения; отсутствие предыдущих значений проверяет реестр. '
-         'Архивирование — отдельное действие владельца, без удаления.</p>')
+    out=('<p class="muted">Архивирование закупки — отдельное действие владельца, без удаления. Договоры AWM остаются отдельным процессом.</p>')
+    if view.backend_policy_admitted:
+        out+='<p class="muted">Дополнение — ранее отсутствовавшие сведения; отсутствие предыдущих значений и разрешение проверяются при каждом запросе.</p>'
+    else:out+='<p class="muted">Отдельный режим дополнения пока не подключён.</p>'
     if view.protected_policy_admitted:
         out+='<p class="muted">Замена — изменение уже существующих сведений, только после подтверждённой копии точной предыдущей версии.</p>'
     else:out+='<p class="muted">Отдельная проверка защищённой копии перед заменой не подключена.</p>'
