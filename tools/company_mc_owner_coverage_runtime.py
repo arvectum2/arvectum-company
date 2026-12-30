@@ -146,11 +146,19 @@ class CurrentRegistration:
         return True
 
     def verify_for_positive19(self, *, base_admission_sha256, historical_final_sha256,
-                              historical_positive19_sha256):
+                              historical_positive19_sha256, full=True):
+        need(type(full) is bool)
         need((base_admission_sha256, historical_final_sha256, historical_positive19_sha256) ==
              (self.approved.base_admission_sha256, self.approved.historical_final_sha256,
               self.approved.historical_positive19_sha256))
-        return self.verify()
+        if full:
+            return self.verify()
+        # Repeated callbacks inside a request after full scope verification:
+        # no extra process can become self; keep all immutable authority pins.
+        need(os.getpid() == self.pid and os.geteuid() == self.approved.uid)
+        exact_private(self.approved.plist_path,self.approved.expected_plist_sha256,self.approved.uid)
+        for path,pin in self.approved.artifacts:exact_private(path,pin,self.approved.uid)
+        return True
 
     def audit(self):
         return {"schema": "amc.current-read-registration/1", "pid": self.pid,

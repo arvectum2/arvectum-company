@@ -84,3 +84,13 @@ class CurrentRuntimeTests(unittest.TestCase):
         import subprocess
         with patch.object(r,'_observe',side_effect=subprocess.CalledProcessError(113,['launchctl'])):
             with self.assertRaises(r.RegistrationRejected):r.capture_current_registration(self.expected)
+
+    def test_repeated_callback_requires_same_own_identity_and_exact_artifacts(self):
+        cur=self.capture();e=self.expected
+        scope=dict(base_admission_sha256=e.base_admission_sha256,historical_final_sha256=e.historical_final_sha256,historical_positive19_sha256=e.historical_positive19_sha256,full=False)
+        with self.stub(),patch.object(r.os,'getpid',return_value=self.pid),patch.object(r.os,'geteuid',return_value=self.uid):
+            self.assertTrue(cur.verify_for_positive19(**scope))
+            e.artifacts[2][0].write_text('changed')
+            with self.assertRaises(r.RegistrationRejected):cur.verify_for_positive19(**scope)
+        with self.stub(),patch.object(r.os,'getpid',return_value=self.pid+1),patch.object(r.os,'geteuid',return_value=self.uid):
+            with self.assertRaises(r.RegistrationRejected):cur.verify_for_positive19(**scope)
