@@ -31,3 +31,6 @@ The archive-only terminal has a scoped report observation timestamp but no
 global publication timestamp. A continuation may therefore carry
 `source_publication_utc: null`; it must not invent a global publication time.
 The original one-listing terminal still requires its exact timestamp.
+A bootstrap chain binds both the original and continuation to the same
+previously admitted archive report and shortlist hashes. Continuation authority
+must have its own distinct exact receipt hash, never reuse original authority.

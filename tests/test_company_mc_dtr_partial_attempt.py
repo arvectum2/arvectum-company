@@ -131,3 +131,13 @@ class DtrPartial(unittest.TestCase):
         v=admitted(second,T+timedelta(minutes=6))
         p.validate_progress_transition(self.v,v,self.a,self.a,T+timedelta(minutes=6))
         self.assertIsNone(v['receipt']['source_publication_utc'])
+
+    def test_chain_binds_same_historical_archive_and_distinct_authority(self):
+        old=p.canonical(self.r)
+        for key in ('prior_archive_report_sha256','prior_archive_shortlist_sha256','authority_sha256'):
+            second=completed(self.v)
+            second[key]=self.r[key] if key=='authority_sha256' else 'f'*64
+            final=p.canonical(second)
+            with self.assertRaises(ValueError):p.parse_admitted_progress_chain(old,p.sha(old),final,p.sha(final),T+timedelta(minutes=6))
+            altered=admitted(second,T+timedelta(minutes=6))
+            with self.assertRaises(ValueError):p.validate_progress_transition(self.v,altered,self.a,self.a,T+timedelta(minutes=6))

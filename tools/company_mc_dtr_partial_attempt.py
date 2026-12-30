@@ -211,7 +211,10 @@ def validate_progress_transition(old, new, old_archive, new_archive, now):
 def _continuity(a,b,prior_pin,now):
     need(_utc(b['observed_at_utc'],now)>_utc(a['observed_at_utc'],now))
     need(b['source']=='R5_ARCHIVE_ONLY_CONTINUATION' and b['predecessor_progress_sha256']==prior_pin
-         and a['scope']==b['scope'] and a['listing_receipt_sha256']==b['listing_receipt_sha256'])
+         and a['scope']==b['scope'] and a['listing_receipt_sha256']==b['listing_receipt_sha256']
+         and a['prior_archive_report_sha256']==b['prior_archive_report_sha256']
+         and a['prior_archive_shortlist_sha256']==b['prior_archive_shortlist_sha256']
+         and a['authority_sha256']!=b['authority_sha256'])
     aa,bb=a['archives'],b['archives']
     need(aa['listed']==bb['listed'] and bb['verified']>=aa['verified'] and bb['documents']>=aa['documents']
          and bb['rejected_members']>=aa['rejected_members'] and (not aa['listing_complete'] or bb['listing_complete']))
