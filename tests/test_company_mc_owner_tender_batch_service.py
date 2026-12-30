@@ -1,5 +1,6 @@
 """Actual candidate handler with fake native ports; no real credentials or ARC."""
 from copy import deepcopy
+from datetime import datetime, timezone
 from email.message import Message
 import hashlib
 import io
@@ -192,6 +193,61 @@ class HandlerTests(unittest.TestCase):
         self.assertIsNone(self.adapter.ledger.get(f["nonce"],"receipt-0"))
         self.assertEqual(self.post(f)[0]["code"],409)
         self.assertEqual(len(self.native.approvals),1)
+
+    def _expiry_race(self,index):
+        f=self.form()
+        earliest=min(r["expires_at"] for r in self.native.rows.values())
+        self.assertGreater(self.native.rows[self.ids[index]]["expires_at"],earliest)
+        clock=[NOW]
+        self.adapter.clock=lambda:clock[0]
+        original=self.adapter.ledger.put
+        def delayed(n,suffix,value):
+            original(n,suffix,value)  # intent has already been durably written
+            if suffix=="intent-"+str(index):
+                clock[0]=datetime.fromtimestamp(earliest/1000,timezone.utc)
+        self.adapter.ledger.put=delayed
+        h,html=self.post(f)
+        self.assertEqual(h["code"],409)
+        self.assertEqual(len(self.native.approvals),index)
+        self.assertIn(f"{index}/5 разрешений ARC подтверждено",html)
+        self.assertIn("срок пакета истёк до вызова ARC",html)
+        marker=self.adapter.ledger.get(f["nonce"],"receipt-"+str(index))["response"]
+        self.assertEqual(marker["state"],"NOT_DISPATCHED_BATCH_EXPIRED")
+        self.assertEqual(marker["observed_at_ms"],earliest)
+        for j in range(index+1,5):
+            self.assertIsNone(self.adapter.ledger.get(f["nonce"],"intent-"+str(j)))
+        self.assertEqual(self.post(f)[0]["code"],409)
+        self.assertEqual(len(self.native.approvals),index)
+        self.assertEqual(self.registry.writes,0)
+        self.assertIn("срок пакета истёк до вызова ARC",self.req(url=U.PATH+"?status="+f["nonce"])[1])
+
+    def test_expiry_crossed_after_durable_first_intent(self):
+        self._expiry_race(0)
+
+    def test_expiry_crossed_after_durable_second_intent(self):
+        self._expiry_race(1)
+
+    def test_expiry_crossed_after_durable_fourth_intent(self):
+        self._expiry_race(3)
+
+    def test_expiry_crossed_during_context_creation(self):
+        f=self.form()
+        earliest=min(r["expires_at"] for r in self.native.rows.values())
+        clock=[NOW];self.adapter.clock=lambda:clock[0]
+        original=N.verified_context
+        def delayed(binding,action,*args,**kw):
+            ctx=original(binding,action,*args,**kw)
+            if action=="APPROVE":
+                clock[0]=datetime.fromtimestamp(earliest/1000,timezone.utc)
+            return ctx
+        N.verified_context=delayed
+        try:
+            h,html=self.post(f)
+            self.assertEqual(h["code"],409)
+            self.assertIn("срок пакета истёк до вызова ARC",html)
+            self.assertEqual(self.native.approvals,[])
+        finally:
+            N.verified_context=original
 
     def test_ledger_claim_exclusive_and_symlink_safe(self):
         ledger=self.adapter.ledger

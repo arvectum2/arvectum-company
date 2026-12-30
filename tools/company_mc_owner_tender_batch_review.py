@@ -217,6 +217,20 @@ def validate_batch_selection(batch, binding, reviewed_digest, selected_ids, deci
 
 
 
+def validate_not_dispatched_expired(response, row, batch_expires_at, now=None):
+    """Caller ledger marker written only before dispatch at/after min expiry."""
+    need(type(response) is dict and set(response)=={
+        "state","approval_id","record_sha256","observed_at_ms"})
+    need(response["state"]=="NOT_DISPATCHED_BATCH_EXPIRED"
+         and response["approval_id"]==row["approval_id"]
+         and response["record_sha256"]==row["record_sha256"]
+         and type(response["observed_at_ms"]) is int
+         and response["observed_at_ms"]>=batch_expires_at)
+    if now is not None:
+        need(response["observed_at_ms"]<=now_ms(now))
+    return response
+
+
 def reconcile_native_receipts(batch, binding, reviewed_digest, attempts, *, reviewed_at, now):
     """Account for sequential native responses held by trusted adapter.
 
@@ -241,8 +255,18 @@ def reconcile_native_receipts(batch, binding, reviewed_digest, attempts, *, revi
             if uncertainty:
                 item["state"] = "HOLD_AFTER_UNCERTAIN_PREDECESSOR"
             else:
+                response=attempt["response"]
+                if type(response) is dict and response.get("state")=="NOT_DISPATCHED_BATCH_EXPIRED":
+                    try:
+                        validate_not_dispatched_expired(response,row,v["expires_at"],now)
+                        item["state"]="NOT_DISPATCHED_BATCH_EXPIRED"
+                    except (ApprovalFormError,ValueError,KeyError,TypeError):
+                        item["state"]="UNCERTAIN_NATIVE_RESULT_RECONCILE"
+                    uncertainty=True
+                    status.append(item)
+                    continue
                 try:
-                    validate_approved(attempt["response"], {
+                    validate_approved(response, {
                         "id": row["approval_id"], "operation": row["operation"],
                         "record_sha256": row["record_sha256"], "expires_at": str(row["expires_at"]),
                     })

@@ -229,3 +229,25 @@ Before activation independently accept the precise source, protected
 launcher composition and genuine owner ingress/ledger storage; use separate
 owner-approved exact release and verified runtime rollout. Existing
 append-only create/add mechanisms and single approval page stay unchanged.
+
+### Route F01 repair
+Independent review found a narrow expiry race: durable intent fsync can
+consume the remaining batch time while the individual first native ticket
+is still valid. The route now samples the authoritative clock immediately
+after durable intent, compares against earliest batch expiration (strict
+before), mints the native context with that checked time, and performs a
+final check after context creation before dispatch. At or after expiry no
+native call occurs; a bound NOT_DISPATCHED_BATCH_EXPIRED marker records
+exact approval ID/native record SHA/observed time. It is not an approval
+or an unknown remotely dispatched operation. If marker persistence fails,
+the durable intent remains unknown and the route stops; no repeat.
+Independent claim/CAS/native checks remain unchanged.
+
+Adversarial route tests delay intent fsync to exactly the earliest expiry
+at operation 1, 2, and 4 (each individually still valid): zero, one, or
+three confirmed approvals respectively and no additional native call.
+A separate context-creation delay reaches expiry before first dispatch
+and produces zero approvals. Strict marker readback rejects mismatched
+record SHA, too-early timestamp and a timestamp later than observation.
+Combined 33 unit tests and isolated genuine HTTPS browser positive fixture
+pass. No real native calls, active changes or registry writes.

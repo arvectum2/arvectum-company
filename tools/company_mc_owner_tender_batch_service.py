@@ -216,11 +216,15 @@ class OwnerBatchApprovalService:
             if receipt is not None:
                 need(set(receipt)=={"approval_id","response"} and receipt["approval_id"]==row["approval_id"])
                 try:
-                    response=N.validate_approved(receipt["response"],self._native_form(row))
+                    v=receipt["response"]
+                    if type(v) is dict and v.get("state")=="NOT_DISPATCHED_BATCH_EXPIRED":
+                        response=B.validate_not_dispatched_expired(v,row,m.checked()["expires_at"])
+                    else:
+                        response=N.validate_approved(v,self._native_form(row))
                 except (ValueError,KeyError,TypeError,AttributeError):
                     response=None
             out.append({"approval_id":row["approval_id"],"response":response})
-            if response is None:stopped=True
+            if response is None or response.get("state")=="NOT_DISPATCHED_BATCH_EXPIRED":stopped=True
         return out
 
     def status(self,nonce):
@@ -277,11 +281,28 @@ class OwnerBatchApprovalService:
                 break
             response=None
             try:
-                ctx=N.verified_context(self.binding,"APPROVE",row["approval_id"],self.clock(),
-                    record_sha256=row["record_sha256"],review_ticket=row["review_ticket"])
-                response=N.validate_approved(
-                    self.port.approve(row["approval_id"],row["review_ticket"],"APPROVE",ctx),
-                    self._native_form(row))
+                # The durable fsync above may have crossed the earliest batch
+                # expiry even when this individual ticket is still valid.
+                # Recheck authoritative time after intent, not before it.
+                checked_at=self.clock()
+                deadline=m.checked()["expires_at"]
+                if N.now_ms(checked_at)>=deadline:
+                    response={"state":"NOT_DISPATCHED_BATCH_EXPIRED","approval_id":row["approval_id"],
+                              "record_sha256":row["record_sha256"],"observed_at_ms":N.now_ms(checked_at)}
+                else:
+                    ctx=N.verified_context(self.binding,"APPROVE",row["approval_id"],checked_at,
+                        record_sha256=row["record_sha256"],review_ticket=row["review_ticket"])
+                    # Final clock check after context creation; do not call
+                    # native if a local delay consumed remaining batch time.
+                    final_at=self.clock()
+                    if N.now_ms(final_at)>=deadline:
+                        response={"state":"NOT_DISPATCHED_BATCH_EXPIRED","approval_id":row["approval_id"],
+                                  "record_sha256":row["record_sha256"],"observed_at_ms":N.now_ms(final_at)}
+                    else:
+                        need(N.now_ms(final_at)>=N.now_ms(checked_at))
+                        response=N.validate_approved(
+                            self.port.approve(row["approval_id"],row["review_ticket"],"APPROVE",ctx),
+                            self._native_form(row))
             except Exception:
                 # Timeout or malformed response may mean native grant exists.
                 # Do not infer failure or retry, and stop before next ID.
@@ -291,7 +312,7 @@ class OwnerBatchApprovalService:
             except Exception:
                 # Intent remains durable. Status treats missing receipt as unknown.
                 break
-            if response is None:
+            if response is None or response.get("state")=="NOT_DISPATCHED_BATCH_EXPIRED":
                 break
         return self.status(nonce)
 

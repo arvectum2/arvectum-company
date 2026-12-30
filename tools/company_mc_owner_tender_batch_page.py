@@ -32,6 +32,7 @@ RECEIPT = {
     "UNCERTAIN_NATIVE_RESULT_RECONCILE": "Ответ не подтверждён; требуется сверка",
     "HOLD_AFTER_UNCERTAIN_PREDECESSOR": "Остановлено до сверки предыдущего",
     "NOT_ATTEMPTED": "Не запрашивалось",
+    "NOT_DISPATCHED_BATCH_EXPIRED": "Не запрашивалось: срок пакета истёк до вызова ARC",
 }
 
 

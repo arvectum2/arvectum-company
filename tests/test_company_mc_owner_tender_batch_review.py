@@ -138,6 +138,23 @@ class BatchContract(unittest.TestCase):
         self.assertEqual(out["confirmed_approval_receipts"],1)
         self.assertFalse(out["retry_automatically"])
 
+    def test_exact_expired_not_dispatched_marker_not_grant_or_unknown(self):
+        b,ids,r=fixture()
+        deadline=min(x["expires_at"] for x in r)
+        marker={"state":"NOT_DISPATCHED_BATCH_EXPIRED","approval_id":ids[0],
+                "record_sha256":r[0]["record_sha256"],"observed_at_ms":deadline}
+        attempts=[{"approval_id":ids[0],"response":marker}]
+        later=NOW+timedelta(minutes=3)
+        out=B.reconcile_native_receipts(b,BIND,b.digest,attempts,reviewed_at=NOW,now=later)
+        self.assertEqual(out["rows"][0]["state"],"NOT_DISPATCHED_BATCH_EXPIRED")
+        self.assertEqual(out["confirmed_approval_receipts"],0)
+        self.assertFalse(out["retry_automatically"])
+        out=B.reconcile_native_receipts(b,BIND,b.digest,attempts,reviewed_at=NOW,now=NOW)
+        self.assertEqual(out["rows"][0]["state"],"UNCERTAIN_NATIVE_RESULT_RECONCILE")
+        for bad in (marker|{"record_sha256":"f"*64},marker|{"observed_at_ms":deadline-1}):
+            out=B.reconcile_native_receipts(b,BIND,b.digest,[{"approval_id":ids[0],"response":bad}],reviewed_at=NOW,now=later)
+            self.assertEqual(out["rows"][0]["state"],"UNCERTAIN_NATIVE_RESULT_RECONCILE")
+
     def test_bad_receipt_and_expired_batch_hold(self):
         b,ids,r=fixture()
         for attr,value in (("record_sha256","f"*64),("approval_id",ids[1]),
