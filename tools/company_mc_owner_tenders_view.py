@@ -373,11 +373,11 @@ def _archive_operator_status(v,now,shadow):
     archive_at=_clock(v["observed_at_utc"])
     age=" · старше суток" if now-archive_at>timedelta(days=1) else ""
     a=shadow["attempt"] if shadow is not None else None
-    attempt="Последняя попытка обновления не подтверждена."
+    attempt="Последняя попытка публикации архивного среза не подтверждена."
     if a is not None and a["read_state"]=="OBSERVED":
         at=_clock(a["observed_at_utc"])
-        attempt="Последняя попытка "+_fmt(at)+": "+_ATTEMPT_TEXT[a["status"]]+"."
-        if now-at>timedelta(minutes=30):attempt+=" Более свежих сведений о запуске нет."
+        attempt="Последняя попытка публикации архивного среза "+_fmt(at)+": "+_ATTEMPT_TEXT[a["status"]]+"."
+        if now-at>timedelta(minutes=30):attempt+=" Более свежих сведений о публикации архивного среза нет."
     return ('<div class="amc-tender-status"><p><strong>Рынок проверен не полностью.</strong> '
         'Срез: '+esc(_fmt(archive_at)+age)+'.</p><p>'+
         esc(("Регионы в плане: "+", ".join(regions)+". ") if regions else "")+
@@ -548,8 +548,8 @@ def render_tender_sections(*,dtr_receipt=None,sibur_shortlist=None,soap_scope=No
       '.amc-cell-value{display:block;min-width:0;overflow-wrap:anywhere;word-break:normal}'
       '.amc-tender-table tbody td[colspan]{display:block;order:0;border:0}'
       '}</style>')
-    return (style+'<section id="arvectum-tenders"><h2>Закупки · Арвектум</h2><h3>Автоматическая выдача DTR</h3>'+auto+
-       _manual_html(arvectum_manual,now)+ '<details class="amc-tender-diagnostics"><summary>Состояние источников и диагностика</summary><p>'+esc(dtr)+'</p><p>'+esc(soap)+'</p>'+('<p>'+esc(active_diagnostic)+'</p>' if active_diagnostic else '')+('<p>'+esc(shadow_diagnostic)+'</p>' if shadow_diagnostic else '')+'</details></section>'+
+    return (style+'<section id="arvectum-tenders"><h2>Закупки · Арвектум</h2><h3>Автоматическая выдача DTR</h3><p class="amc-tender-status"><strong>Состояние запусков DTR:</strong> '+esc(dtr)+'</p>'+auto+
+       _manual_html(arvectum_manual,now)+ '<details class="amc-tender-diagnostics"><summary>Состояние источников и диагностика</summary><p>'+esc(soap)+'</p>'+('<p>'+esc(active_diagnostic)+'</p>' if active_diagnostic else '')+('<p>'+esc(shadow_diagnostic)+'</p>' if shadow_diagnostic else '')+'</details></section>'+
        '<section id="sionika-tenders"><h2>Закупки · Сионика</h2><h3>СИБУР — отдельная подтверждённая подборка</h3>'+
        _sibur_html(sibur_shortlist,now)+'<h3>ГЭХ / ЭТП ГПБ — отдельная подтверждённая подборка</h3>'+_geh_html(geh_shortlist,now)+
        '<details class="amc-tender-diagnostics"><summary>Ограничения источников</summary><p>СИБУР и ГЭХ — независимые наблюдения. Полнота рынка и право участия не подтверждены; совокупное состояние не выводится из этих подборок.</p><p>'+esc(combined)+'</p></details></section>')

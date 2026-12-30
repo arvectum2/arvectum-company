@@ -40,6 +40,17 @@ class TenderView(unittest.TestCase):
       rendered=render_tender_sections(dtr_receipt=changed,now=T)
       self.assertIn("Источник не подтверждён",rendered)
       self.assertNotIn("БД DTR прочитана",rendered)
+ def test_dtr_health_visible_outside_diagnostics_and_separate_sionika(self):
+    valid=render_tender_sections(dtr_receipt=dtr(),sibur_shortlist=sibur(),now=T)
+    invalid=render_tender_sections(dtr_receipt=dict(dtr(),release="0"*40),sibur_shortlist=sibur(),now=T)
+    marker='<details class="amc-tender-diagnostics">';sionika='<section id="sionika-tenders">'
+    self.assertIn("Состояние запусков DTR:",valid.split(marker,1)[0])
+    self.assertEqual(valid.split(marker,1)[0].count("поиск неполон"),2)
+    self.assertIn("Источник не подтверждён",invalid.split(marker,1)[0])
+    self.assertNotIn("БД DTR прочитана",invalid.split(marker,1)[0])
+    self.assertEqual(valid.split(sionika,1)[1],invalid.split(sionika,1)[1])
+    stale=render_tender_sections(dtr_receipt=dtr(),now=T+timedelta(minutes=20)).split(marker,1)[0]
+    self.assertIn("Снимок чтения БД DTR устарел",stale)
  def test_real_scope_rows_and_unknown_dtr(self):
     s=render_tender_sections(dtr_receipt=dtr(),sibur_shortlist=sibur(),arvectum_manual=manual(),now=T)
     self.assertIn("Автоматическая выдача DTR",s);self.assertIn("автоматическая выдача не подтверждена",s)
