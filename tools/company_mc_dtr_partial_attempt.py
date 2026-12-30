@@ -100,6 +100,11 @@ def _receipt(r, now):
               for kind,suffix in (('PRIZ',''),('PRIZ','-epNotificationEOK2020'),('PRIZ','-epNotificationEZK2020'),('RI223',''))}
     need(set(states)==expected and datetime.strptime(s['day'],'%Y-%m-%d').date()<observed.date())
     need(s['slice'] in states and states[s['slice']] in ('PENDING', 'REVIEW', 'VERIFIED'))
+    # A single exact listing/continuation cannot prove any other cell.
+    for cell,status in states.items():
+        if cell != s['slice']:
+            day=datetime.strptime(cell.split('-')[1]+'-'+cell.split('-')[2]+'-'+cell.split('-')[3],'%Y-%m-%d').date()
+            need(status == ('NOT_DUE' if day>=observed.date() else 'MISSING'))
     a = r['archives'];counts = ('listed', 'verified', 'pending', 'review', 'expired', 'partial', 'documents', 'rejected_members')
     need(type(a) is dict and set(a) == {*counts, 'listing_complete'} and type(a['listing_complete']) is bool)
     for k in counts:_int(a[k])
@@ -117,22 +122,54 @@ def _receipt(r, now):
     return r
 
 def validate_progress(v, now):
-    need(type(v) is dict and set(v) == {'schema', 'receipt_sha256', 'read_state', 'receipt'}
+    core = {'schema', 'receipt_sha256', 'read_state', 'receipt'}
+    need(type(v) is dict and set(v) in (core,core|{'historical_predecessor'})
          and v['schema'] == PROJECTION_SCHEMA and _pin(v['receipt_sha256'])
          and v['read_state'] in ('OBSERVED', 'RETAINED_UNAVAILABLE'))
     raw = canonical(v['receipt']);need(0 < len(raw) <= CAP and sha(raw) == v['receipt_sha256'])
     _receipt(v['receipt'], now)
+    if 'historical_predecessor' in v:
+        old=v['historical_predecessor'];_receipt(old,now)
+        need(old['source']=='R5_ONE_LISTING_PARTIAL' and old['predecessor_progress_sha256'] is None)
+        raw=canonical(old);need(0<len(raw)<=CAP and sha(raw)==v['receipt']['predecessor_progress_sha256'])
+        _continuity(old,v['receipt'],sha(raw),now)
     return v
 
 def parse_admitted_progress(raw, admitted_pin, now):
     """Input pin must come from separately admitted authority, NOT receipt itself."""
     need(type(raw) is bytes and 0 < len(raw) <= CAP and _pin(admitted_pin) and sha(raw) == admitted_pin)
-    r = json.loads(raw, object_pairs_hook=_unique, parse_constant=_bad)
-    need(canonical(r) == raw)
+    r = _decode_exact(raw,admitted_pin)
     v = validate_progress({'schema': PROJECTION_SCHEMA, 'receipt_sha256': admitted_pin,
                            'read_state': 'OBSERVED', 'receipt': r}, now)
     require_fresh(v, now)
     return v
+
+def _decode_exact(raw, pin):
+    need(type(raw) is bytes and 0<len(raw)<=CAP and _pin(pin) and sha(raw)==pin)
+    r=json.loads(raw,object_pairs_hook=_unique,parse_constant=_bad)
+    need(canonical(r)==raw)
+    return r
+
+def parse_admitted_progress_chain(prior_raw, prior_pin, final_raw, final_pin, now):
+    """Bootstrap only independently admitted exact original and continuation bytes.
+
+    The first observation may already be historical. If even the final one is
+    stale, only dated retained evidence is returned, never a current observation.
+    Pins MUST be provided by a separately authorized trusted admission.
+    """
+    a=_decode_exact(prior_raw,prior_pin);b=_decode_exact(final_raw,final_pin)
+    _receipt(a,now);_receipt(b,now)
+    need(a['source']=='R5_ONE_LISTING_PARTIAL' and b['predecessor_progress_sha256']==prior_pin)
+    state='OBSERVED' if now.astimezone(timezone.utc)-_utc(b['observed_at_utc'],now)<=FRESH_AGE else 'RETAINED_UNAVAILABLE'
+    v={'schema':PROJECTION_SCHEMA,'receipt_sha256':final_pin,'read_state':state,'receipt':b,'historical_predecessor':a}
+    return validate_progress(v,now)
+
+def require_ingress(v,now):
+    validate_progress(v,now)
+    if 'historical_predecessor' in v and v['read_state']=='RETAINED_UNAVAILABLE':
+        need(now.astimezone(timezone.utc)-_utc(v['receipt']['observed_at_utc'],now)>FRESH_AGE)
+    else:
+        require_fresh(v,now)
 
 def require_fresh(v, now):
     validate_progress(v, now)
@@ -153,8 +190,8 @@ def validate_progress_transition(old, new, old_archive, new_archive, now):
     """No partial receipt replacement, source rollback or archive substitution."""
     validate_against_archive(new, new_archive, now)
     if old is None:
-        need(new['receipt']['predecessor_progress_sha256'] is None)
-        require_fresh(new, now)
+        need(new['receipt']['predecessor_progress_sha256'] is None or 'historical_predecessor' in new)
+        require_ingress(new, now)
         return
     validate_against_archive(old, old_archive, now)
     need(old_archive == new_archive)
@@ -162,11 +199,15 @@ def validate_progress_transition(old, new, old_archive, new_archive, now):
     at,bt=_utc(a['observed_at_utc'], now),_utc(b['observed_at_utc'], now)
     need(bt >= at)
     if bt == at:
-        need(old['receipt_sha256']==new['receipt_sha256'] and a==b)
+        need(old['receipt_sha256']==new['receipt_sha256'] and a==b and old.get('historical_predecessor')==new.get('historical_predecessor'))
         need(not (old['read_state']=='RETAINED_UNAVAILABLE' and new['read_state']=='OBSERVED'))
         return
     require_fresh(new, now)
-    need(b['source']=='R5_ARCHIVE_ONLY_CONTINUATION' and b['predecessor_progress_sha256']==old['receipt_sha256']
+    _continuity(a,b,old['receipt_sha256'],now)
+
+def _continuity(a,b,prior_pin,now):
+    need(_utc(b['observed_at_utc'],now)>_utc(a['observed_at_utc'],now))
+    need(b['source']=='R5_ARCHIVE_ONLY_CONTINUATION' and b['predecessor_progress_sha256']==prior_pin
          and a['scope']==b['scope'] and a['listing_receipt_sha256']==b['listing_receipt_sha256'])
     aa,bb=a['archives'],b['archives']
     need(aa['listed']==bb['listed'] and bb['verified']>=aa['verified'] and bb['documents']>=aa['documents']
@@ -175,7 +216,8 @@ def validate_progress_transition(old, new, old_archive, new_archive, now):
     if bb['verified']>aa['verified']:need(a['archive_receipt_chain_sha256']!=b['archive_receipt_chain_sha256'])
     else:need(bb['documents']==aa['documents'])
     p={x['slice']:x['status'] for x in a['plan_cells']};q={x['slice']:x['status'] for x in b['plan_cells']}
-    need(p.keys()==q.keys() and all(q[k]=='VERIFIED' for k in p if p[k]=='VERIFIED'))
+    need(p.keys()==q.keys() and all(p[k]==q[k] for k in p if k!=a['scope']['slice']))
+    need(all(q[k]=='VERIFIED' for k in p if p[k]=='VERIFIED'))
     # Screening is deliberately not required to be monotonic: new latest
     # revisions may change filter decisions, even within the same registry ID.
 

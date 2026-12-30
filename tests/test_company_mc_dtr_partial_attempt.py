@@ -85,3 +85,41 @@ class DtrPartial(unittest.TestCase):
             changed=deepcopy(self.a);changed['source_report_sha256']='f'*64;r=receipt(changed);v=admitted(r)
             with self.assertRaises(ValueError):write_tender_inputs(d,{'dtr_active_export':changed,'dtr_partial_attempt':v},T)
             self.assertEqual(f.read_bytes(),before)
+
+    def test_other_cells_cannot_become_verified_or_review(self):
+        for state in ('VERIFIED','PENDING','REVIEW','READY','NOT_DUE'):
+            initial=deepcopy(self.r);initial['plan_cells'][1]['status']=state
+            with self.assertRaises(ValueError):admitted(initial)
+            outcome=completed(self.v);outcome['plan_cells'][1]['status']=state
+            with self.assertRaises(ValueError):admitted(outcome,T+timedelta(minutes=6))
+
+    def test_chain_bootstrap_exact_historical_predecessor(self):
+        old=p.canonical(self.r);final=p.canonical(completed(self.v));now=T+timedelta(minutes=32)
+        v=p.parse_admitted_progress_chain(old,p.sha(old),final,p.sha(final),now)
+        self.assertEqual(v['read_state'],'OBSERVED')
+        self.assertEqual(v['historical_predecessor'],self.r)
+        p.validate_progress_transition(None,v,None,self.a,now)
+        with self.assertRaises(ValueError):p.validate_progress_transition(None,admitted(completed(self.v),now),None,self.a,now)
+        for first,firstpin,last,lastpin in ((old,'0'*64,final,p.sha(final)),(old,p.sha(old),final,'0'*64),(old+b' ',p.sha(old+b' '),final,p.sha(final))):
+            with self.assertRaises(ValueError):p.parse_admitted_progress_chain(first,firstpin,last,lastpin,now)
+        altered=deepcopy(self.r);altered['archives']['documents']=201;other=p.canonical(altered)
+        with self.assertRaises(ValueError):p.parse_admitted_progress_chain(other,p.sha(other),final,p.sha(final),now)
+        wrong=deepcopy(v);wrong['historical_predecessor']['archives']['documents']=201
+        with self.assertRaises(ValueError):p.validate_progress(wrong,now)
+
+    def test_stale_final_chain_only_dated_retained(self):
+        old=p.canonical(self.r);final=p.canonical(completed(self.v));now=T+timedelta(minutes=40)
+        v=p.parse_admitted_progress_chain(old,p.sha(old),final,p.sha(final),now)
+        self.assertEqual(v['read_state'],'RETAINED_UNAVAILABLE')
+        p.validate_progress_transition(None,v,None,self.a,now)
+        with self.assertRaises(ValueError):p.require_ingress(dict(v,read_state='OBSERVED'),now)
+        with self.assertRaises(ValueError):p.require_ingress(v,T+timedelta(minutes=6))
+        with tempfile.TemporaryDirectory() as td:
+            d=Path(td).resolve();d.chmod(0o700);base={'dtr_active_export':self.a}
+            write_tender_inputs(d,base,now-timedelta(seconds=1))
+            self.assertEqual(write_tender_inputs(d,dict(base,dtr_partial_attempt=v),now),'WRITTEN')
+            actual=json.loads((d/'owner-amc-tenders.json').read_bytes())['inputs']
+            self.assertEqual(actual['dtr_active_export'],self.a)
+            self.assertEqual(actual['dtr_partial_attempt'],v)
+            self.assertIn('текущий ход не подтверждён',render_tender_sections(dtr_active_export=self.a,dtr_partial_attempt=v,now=now))
+            self.assertEqual(write_tender_inputs(d,base,now+timedelta(seconds=1)),'UNCHANGED')

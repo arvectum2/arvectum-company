@@ -8,7 +8,7 @@ from tools.company_mc_dtr_active_shortlist import validate_projection
 from tools.company_mc_owner_geh_shortlist import validate_geh_shortlist
 from tools.company_mc_dtr_shadow_pointer import validate_display,validate_display_archive
 from tools.company_mc_dtr_partial_attempt import (validate_progress, validate_against_archive,
-    require_fresh, retain_unavailable, validate_progress_transition)
+    require_ingress, retain_unavailable, validate_progress_transition)
 
 _VALIDATORS={"dtr_receipt":_dtr,"sibur_shortlist":_sibur,"soap_scope":_soap,
              "arvectum_manual":_manual,"sionika_combined":_combined,"dtr_active_export":validate_projection,"dtr_shadow_status":validate_display,"geh_shortlist":validate_geh_shortlist,"dtr_partial_attempt":validate_progress}
@@ -82,7 +82,7 @@ def write_tender_inputs(directory,inputs,now):
     if "geh_shortlist" in inputs:req(inputs["geh_shortlist"]["publication_state"]=="ADMITTED")
     if "dtr_partial_attempt" in inputs:
         validate_against_archive(inputs["dtr_partial_attempt"],inputs.get("dtr_active_export"),now)
-        require_fresh(inputs["dtr_partial_attempt"],now)
+        require_ingress(inputs["dtr_partial_attempt"],now)
     if "dtr_shadow_status" in inputs:
         validate_display_archive(inputs["dtr_shadow_status"],inputs.get("dtr_active_export"),now)
     obj={"schema":"company.mc.owner-tender-inputs/1","generated_at_utc":now.isoformat(),"inputs":dict(inputs)}

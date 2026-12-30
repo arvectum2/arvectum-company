@@ -13,3 +13,17 @@ The native receipt is supplied only by a separately reviewed/owner-admitted read
 Optional `dtr_partial_attempt` typed slot in existing metadata allowlist/atomic writer and AMC renderer. With input absent, prior HTML is identical. Old `dtr_active_export`, `dtr_shadow_status`, `dtr_receipt` stay separate and untouched; new visible progress is not an automatic shortlist, participant status, candidate count, or qualification. When input unavailable, writer retains the last exact dated progress with explicit unavailable status if old archive is unchanged; invalid/tampered/newer incompatible data cannot replace previous metadata. Unrelated Sionika and other sources remain identical. No business or tender operation is enabled.
 
 Before future live activation: exact accepted source receipt and independent acceptance, actual owner package permission, current root V4-R1 native registration and exact metadata/source custody unchanged. Use existing 300s worker/shared lock and atomic canonical writer; no provider/source execution in UI. Source-only tests are synthetic and real R5 in-memory readback may exercise counts without fabricating an admitted receipt. Preserve prior metadata/portal plists and current aggregate. On rollback, remove only optional progress slot through the approved compatible writer with same lock and latest unrelated sources preserved before restoring old portal (old allowlist rejects unknown keys). Never overwrite a newer aggregate with a stale backup. No activation while owner is reviewing pending native approvals.
+
+### Continuation with an earlier terminal not published live
+
+Only an independently authorized trusted reader may pass the two exact admitted
+pins to `parse_admitted_progress_chain`. The final independently admitted
+receipt binds the original canonical receipt hash. Both are validated and the
+historical predecessor is carried in the projected envelope, rather than
+pretending a stale original observation was newly observed. If the final
+observation itself is older than 30 minutes, the only supported first-ingress
+chain state is `RETAINED_UNAVAILABLE`, with its actual date visible in the
+operator panel. Both the initial and continuation receipts describe exactly one
+listing cell; all other closed-day cells remain MISSING and future-day cells
+NOT_DUE. Non-target states cannot change. No publication authority is created
+by these pure functions or tests.
