@@ -138,7 +138,7 @@ def read_owner_body(config,now):
                            roadmap_tasks=roadmap,roadmap_unavailable=roadmap_unavailable,now=now).encode("utf-8")
 
 
-def handler_for(config,registry_service=None,analysis_service=None,tender_approval_service=None):
+def handler_for(config,registry_service=None,analysis_service=None,tender_approval_service=None,tender_batch_approval_service=None):
     """Authenticate exact private proxy identity before any source access."""
     # Optional explicit embedding boundary only. CLI cannot configure a writer.
     registry_secret=os.urandom(32) if registry_service is not None else None
@@ -157,6 +157,15 @@ def handler_for(config,registry_service=None,analysis_service=None,tender_approv
             and tender_approval_service.binding.owner_identity_sha256==config["owner_login_sha256"]==registry_service.binding.owner_identity_sha256
             and tender_approval_service.binding.actor_id==registry_service.binding.actor_id)
     approval_secret=os.urandom(32) if tender_approval_service is not None else None
+    # Candidate optional composition only; no CLI/default/live launcher enables it.
+    if tender_batch_approval_service is not None:
+        from tools.company_mc_owner_tender_batch_service import OwnerBatchApprovalService
+        req(type(tender_batch_approval_service) is OwnerBatchApprovalService
+            and tender_approval_service is not None
+            and tender_batch_approval_service.port is tender_approval_service
+            and tender_batch_approval_service.binding==tender_approval_service.binding
+            and tender_batch_approval_service.registry_port is registry_service.tenders
+            and tender_batch_approval_service.host==config["host"])
     def mutation_view(service):
         if getattr(service,"protected_mutations_required",False) is not True:return None
         from tools.company_mc_owner_mutation_policy import MutationPolicyView
@@ -187,6 +196,18 @@ def handler_for(config,registry_service=None,analysis_service=None,tender_approv
             if self.command!="HEAD":self.wfile.write(body)
         def do_GET(self):
             if not authorized(self.headers,config):return self.reply(403,b"Owner access required")
+            if tender_batch_approval_service is not None and (self.path=="/tender-approvals/batch" or self.path.startswith("/tender-approvals/batch?")):
+                from tools.company_mc_owner_tender_batch_service import parse_batch_query
+                from tools.company_mc_owner_tender_approvals import ApprovalFormError
+                try:action,value=parse_batch_query(self.path.partition("?")[2])
+                except (ApprovalFormError,ValueError,TypeError):return self.reply(400,"Неверный точный набор подтверждений.".encode(),registry=True)
+                if self.command=="HEAD":return self.reply(200,b"",kind="text/html; charset=utf-8",registry=True)
+                try:
+                    if action=="REVIEW":code,body=200,tender_batch_approval_service.prepare(value)
+                    else:code,body=tender_batch_approval_service.status(value)
+                    return self.reply(code,body.encode(),"text/html; charset=utf-8",registry=True)
+                except (OSError,ValueError,KeyError,TypeError,AttributeError,RuntimeError,OverflowError,RecursionError):
+                    return self.reply(409,"Точный пакет недоступен. Проверьте исходные ID; выполнение не запущено.".encode(),registry=True)
             if tender_approval_service is not None and (self.path=="/tender-approvals" or self.path.startswith("/tender-approvals?")):
                 from tools.company_mc_owner_tender_approvals import (parse_review_query,render_lookup,render_review,
                      validate_review,verified_context,ApprovalFormError)
@@ -250,7 +271,8 @@ def handler_for(config,registry_service=None,analysis_service=None,tender_approv
             if not authorized(self.headers,config):return self.reply(403,b"Owner access required")
             is_analysis=self.path=="/registry/analysis" and analysis_service is not None
             is_approval=self.path=="/tender-approvals" and tender_approval_service is not None
-            if self.path!="/registry" and not is_analysis and not is_approval:return self.reply(405,b"Read only")
+            is_batch=self.path=="/tender-approvals/batch" and tender_batch_approval_service is not None
+            if self.path!="/registry" and not is_analysis and not is_approval and not is_batch:return self.reply(405,b"Read only")
             # Browser-origin and CSRF checks before any mutation/service call.
             if self.headers.get_all("Origin",[])!=["https://"+config["host"]]:return self.reply(403,b"Origin required")
             if self.headers.get_all("Transfer-Encoding",[]):return self.reply(400,b"Invalid request")
@@ -266,6 +288,17 @@ def handler_for(config,registry_service=None,analysis_service=None,tender_approv
                 self.connection.settimeout(5)
                 body=self.rfile.read(length)
                 req(len(body)==length)
+                if is_batch:
+                    from tools.company_mc_owner_tender_approvals import ApprovalFormError
+                    try:
+                        code,response=tender_batch_approval_service.submit(body,
+                            host_headers=self.headers.get_all("Host",[]),origin_headers=self.headers.get_all("Origin",[]),
+                            method=self.command,path=self.path,content_type=ct[0])
+                        return self.reply(code,response.encode(),"text/html; charset=utf-8",registry=True)
+                    except ApprovalFormError:
+                        return self.reply(409,"Пакет не подтверждён. Проверьте исходный статус; не повторяйте вслепую.".encode(),registry=True)
+                    except (OSError,ValueError,KeyError,TypeError,AttributeError,RuntimeError,OverflowError,RecursionError):
+                        return self.reply(409,"Состояние пакета не удостоверено. Проверьте статус; не повторяйте вслепую.".encode(),registry=True)
                 if is_approval:
                     from tools.company_mc_owner_tender_approvals import (parse_approval_form,verified_context,
                         validate_approved,render_approved,ApprovalFormError)

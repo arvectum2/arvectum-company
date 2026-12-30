@@ -180,14 +180,9 @@ def candidate_headers():
 
 
 
-def validate_review_form(raw,*,page,held_page_digest,manifest,held_batch_digest,binding,host,secret,
-                         host_headers,origin_headers,method,path,content_type,fresh_reviews,current_rows,now):
-    """Preflight after real owner-auth; returns no native approval/context.
-
-    Adapter owns durable one-use nonce issuance/claim and actual Host/identity
-    provenance. Do not call native review/approve on the basis of this function
-    alone, nor accept a Referer fallback, forged header or a chat OK.
-    """
+def validate_form_binding(raw,*,page,held_page_digest,held_batch_digest,binding,host,secret,
+                          host_headers,origin_headers,method,path,content_type,now):
+    """Exact unprivileged form check before any native or registry read."""
     need(method=="POST" and path==PATH and content_type=="application/x-www-form-urlencoded")
     need(type(host_headers) in (list,tuple) and tuple(host_headers)==(host,))
     need(type(origin_headers) in (list,tuple) and tuple(origin_headers)==(_host(host),))
@@ -203,6 +198,16 @@ def validate_review_form(raw,*,page,held_page_digest,manifest,held_batch_digest,
          and f["selected_ids"]==",".join(v["ordered_ids"])
          and native.NONCE.fullmatch(f["nonce"]) and native.HEX.fullmatch(f["csrf"])
          and hmac.compare_digest(f["csrf"],_mac(secret,binding,host,f)))
+    return f, v
+
+
+def validate_review_form(raw,*,page,held_page_digest,manifest,held_batch_digest,binding,host,secret,
+                         host_headers,origin_headers,method,path,content_type,fresh_reviews,current_rows,now):
+    """Preflight after real owner-auth; returns no native approval/context."""
+    f,v=validate_form_binding(raw,page=page,held_page_digest=held_page_digest,
+        held_batch_digest=held_batch_digest,binding=binding,host=host,secret=secret,
+        host_headers=host_headers,origin_headers=origin_headers,method=method,path=path,
+        content_type=content_type,now=now)
     # Labels and full canonical input are freshly re-read, never accepted from
     # form. A race after this preflight is still protected by native CAS.
     fresh_page=build_review_page(manifest,binding,held_batch_digest,current_rows,now)
@@ -238,10 +243,15 @@ def _html(title,body):
 
 
 
-def render_candidate(page,binding,held_page_digest,host,secret,now):
+def render_candidate(page,binding,held_page_digest,host,secret,now,*,issued=None):
     """One screen, one explicit exact selection; no actual handler is wired."""
     v=_page(page,binding,held_page_digest,now)
-    form=issue_form(page,binding,held_page_digest,host,secret,now)
+    form=issue_form(page,binding,held_page_digest,host,secret,now) if issued is None else issued
+    # Future trusted adapter stores the exact issued nonce/form before HTML.
+    need(type(form) is dict and set(form)==FORM_KEYS-{"decision"})
+    need(form["batch_sha256"]==v["batch_sha256"] and form["page_sha256"]==held_page_digest
+         and form["expires_at"]==str(v["expires_at"]) and form["selected_ids"]==",".join(v["ordered_ids"])
+         and native.NONCE.fullmatch(form["nonce"]) and hmac.compare_digest(form["csrf"],_mac(secret,binding,host,form)))
     cards=[]
     for index,r in enumerate(v["rows"],1):
         cur=r["current"]

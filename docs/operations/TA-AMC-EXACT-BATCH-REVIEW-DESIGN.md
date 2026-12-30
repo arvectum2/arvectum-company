@@ -152,3 +152,80 @@ canonical rev, exact MAC, real HTML escaping, no native ticket exposure,
 and partial receipt handling. Live authenticated browser POST, durable
 nonce ledger, protected release, and actual native/DB integration remain
 mandatory separate independent acceptance cases.
+
+## Genuine optional handler candidate (next isolated source delta)
+
+The source now has explicit optional composition
+OwnerBatchApprovalService + BatchLedger, and a separate optional
+tender_batch_approval_service argument in handler_for. Existing CLI/default
+and protected V2 launcher are unchanged, so the new route is disabled unless
+a future separately qualified launcher composes the exact existing owner
+registry port, exact existing single-tender review IPC port, bound owner and
+Host, and an explicit private app ledger directory (not the native approval
+directory). No new gateway endpoint, transport scope or credential was added.
+
+- GET /tender-approvals/batch?ids=<2..8 exact comma-separated IDs>:
+  authenticated actual owner only, bounded strict query, no duplicate IDs,
+  native REVIEW for each exact ID only, read-only canonical owner registry
+  projection selected by exact card IDs, immutable page+batch, private
+  durable plan record and server-issued nonce before page delivery. Native
+  tickets stay private. HEAD validates shape but touches no source.
+- POST /tender-approvals/batch: existing owner identity/Host gate, actual
+  one Origin, no Transfer-Encoding, exact body and content type; validate
+  form MAC, owner binding, source nonce/expiry and exact selected set before
+  any fresh review or registry lookup. Read all exact native reviews and
+  current canonical rows before claim; reject any change. Durable exclusive
+  app nonce claim before first native approval. Before each native request:
+  re-read exact native pending review and canonical row, compare full pins,
+  check batch expiry, fsync an exact intent. Then create the established
+  verified_context for that one exact owner approval inside the authenticated
+  explicit POST and call only existing TenderApprovalPort.approve. Each
+  context gets its own nonce and existing native ticket/record SHA. Signed
+  native IPC validates per-ID gate and exclusive one-use permission.
+  The return must be the exact APPROVED_ONCE_RETRY_EXACT_TOOL receipt with
+  executed=false. Fsync receipt; on timeout, malformed or missing receipt,
+  source change or local ledger failure stop all later dispatches.
+- GET /tender-approvals/batch?status=<form nonce>: authenticated owner-only
+  private receipt reconciliation, no native call, reads durable prefix,
+  distinguishes confirmed one-use grant vs unknown/not attempted and expiry.
+  The app claim prevents repeat of any POST even after interruption: a
+  same-active-instance repeat returns status, and a new-instance CSRF secret
+  rejects the old POST while status remains readable. Native approval
+  receipts do not imply registry mutation. No command execution or AWM
+  handoff in the batch route. The original chat must use each exact native
+  one-use grant through the normal canonical tender service, then confirm
+  recoverable backup/CAS/audit, independent readback and AMC.
+
+The private app ledger requires existing canonical absolute directory mode
+0700 owned by effective user, pinned directory identity, exclusive
+O_NOFOLLOW files mode0600, stable inode/size read and canonical JSON,
+fsync file and directory. No overwrite, no purge, no native-approval file
+access. Empty/corrupt partial evidence fails closed. Process failure after
+native dispatch but before receipt leaves durable intent and unknown status;
+never automatically replays. Existing per-ID grants are not atomic and this
+route does not claim rollback or receipt authenticity beyond the existing
+authenticated port. The approved native runtime is unchanged. Future
+composition must maintain private ledger storage/lifecycle, current
+authoritative owner ingress, and verify exact active source version.
+
+Candidate local tests:
+- 28 Python3.15.3 unit tests across new batch route/page/contract and existing
+  single approval/owner server paths; fake native port/registry only.
+- Actual isolated headless Chrome HTTPS form POST through the optional
+  candidate handler with ephemeral fixture certificate pinned to its exact
+  SPKI, fake owner username and fake native/registry ports on loopback only:
+  browser Origin exactly equals fixture HTTPS origin; one owner button
+  produced five separate fake native approvals, zero registry writes,
+  zero real native calls. Existing same-origin header preserved.
+- Route tests prove default off, unauthorized/Host/Origin/CSRF/selection
+  denied before fresh native review; HEAD no read, each native context
+  distinct, replay no additional native approval, tampered current revision
+  or native ticket held, stopped partial and restart/no-replay, lost
+  receipt intent retained, private file modes and refused symlink/duplicate
+  claims. Static page still fits one screen at desktop 1440×900.
+
+This is not a production release, active launcher edit or live gate test.
+Before activation independently accept the precise source, protected
+launcher composition and genuine owner ingress/ledger storage; use separate
+owner-approved exact release and verified runtime rollout. Existing
+append-only create/add mechanisms and single approval page stay unchanged.
