@@ -179,7 +179,7 @@ def handler_for(config,registry_service=None,analysis_service=None,tender_approv
             self.send_header("Cache-Control","no-store")
             self.send_header("X-Content-Type-Options","nosniff")
             self.send_header("X-Frame-Options","DENY")
-            self.send_header("Referrer-Policy","no-referrer")
+            self.send_header("Referrer-Policy","same-origin" if registry else "no-referrer")
             self.send_header("Content-Security-Policy",_CSP.replace("form-action 'none'","form-action 'self'") if registry else _CSP)
             if redirect:self.send_header("Location","/registry")
             if location is not None:self.send_header("Location",location)
