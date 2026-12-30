@@ -315,4 +315,3 @@ class OwnerBatchApprovalService:
             if response is None or response.get("state")=="NOT_DISPATCHED_BATCH_EXPIRED":
                 break
         return self.status(nonce)
-

@@ -264,4 +264,3 @@ class HandlerTests(unittest.TestCase):
         os.chmod(self.path,0o700)
 
 if __name__=="__main__":unittest.main()
-
