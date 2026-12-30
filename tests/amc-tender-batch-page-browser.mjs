@@ -67,4 +67,3 @@ print(render_candidate(p,BIND,p.digest,HOST,SECRET,NOW))
   if(chrome){chrome.kill('SIGTERM');await new Promise(r=>setTimeout(r,500));}
   await rm(tmp,{recursive:true,force:true});
 }
-

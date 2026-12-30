@@ -154,4 +154,3 @@ class BatchContract(unittest.TestCase):
         self.assertFalse(out["retry_automatically"])
 
 if __name__=="__main__":unittest.main()
-

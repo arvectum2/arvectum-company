@@ -263,7 +263,7 @@ def render_candidate(page,binding,held_page_digest,host,secret,now):
         )
     hidden=''.join('<input type="hidden" name="'+esc(k)+'" value="'+esc(val)+'">' for k,val in form.items())
     n=str(len(cards))
-    return _html("Подтверждение "+n+" операций", 
+    return _html("Подтверждение "+n+" операций",
        '<header class="summary"><strong>Выбраны все '+n+' точных операций.</strong>'
        '<p>Записать ранее сообщённую подачу заявки в реестр. Цена, дата, решение и результат участия не меняются. Заявки на площадки не отправляются.</p>'
        '<p class="small">Пакет действует до '+esc(when(v["expires_at"]))+' · Это разрешение на точные действия, не их выполнение.</p></header>'
@@ -294,4 +294,3 @@ def render_receipt_candidate(manifest,binding,held_batch_digest,page,held_page_d
     return _html("Итог проверки разрешений",'<header class="hold"><strong>'+esc(prefix)+'</strong><p>'
                  +esc(warning)+'</p><p>Ни одна карточка не считается изменённой по этим разрешениям.</p></header>'
                  +''.join(rows))
-

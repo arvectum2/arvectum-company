@@ -270,4 +270,3 @@ def reconcile_native_receipts(batch, binding, reviewed_digest, attempts, *, revi
         "atomic_batch": False,
         "retry_automatically": False,
     }
-
