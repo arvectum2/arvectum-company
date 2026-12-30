@@ -27,3 +27,7 @@ operator panel. Both the initial and continuation receipts describe exactly one
 listing cell; all other closed-day cells remain MISSING and future-day cells
 NOT_DUE. Non-target states cannot change. No publication authority is created
 by these pure functions or tests.
+The archive-only terminal has a scoped report observation timestamp but no
+global publication timestamp. A continuation may therefore carry
+`source_publication_utc: null`; it must not invent a global publication time.
+The original one-listing terminal still requires its exact timestamp.

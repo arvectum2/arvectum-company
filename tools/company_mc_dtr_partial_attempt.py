@@ -81,7 +81,10 @@ def _receipt(r, now):
     need(_pin(r['predecessor_progress_sha256']) if classified else r['predecessor_progress_sha256'] is None)
     if classified:need(r['predecessor_progress_sha256'] not in {r[k] for k in PINS})
     observed = _utc(r['observed_at_utc'], now)
-    need(_utc(r['source_publication_utc'], now) >= observed)
+    # Continuation terminal has a report observation but no global publication
+    # clock; retain unknown instead of manufacturing a publication timestamp.
+    if r['source_publication_utc'] is None:need(classified)
+    else:need(_utc(r['source_publication_utc'], now) >= observed)
     s = _scope(r['scope'])
     cells = r['plan_cells'];need(type(cells) is list and 1 <= len(cells) <= 1000)
     states = {}; days = set()

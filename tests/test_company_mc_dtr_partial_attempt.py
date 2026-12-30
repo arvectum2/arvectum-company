@@ -123,3 +123,11 @@ class DtrPartial(unittest.TestCase):
             self.assertEqual(actual['dtr_partial_attempt'],v)
             self.assertIn('текущий ход не подтверждён',render_tender_sections(dtr_active_export=self.a,dtr_partial_attempt=v,now=now))
             self.assertEqual(write_tender_inputs(d,base,now+timedelta(seconds=1)),'UNCHANGED')
+
+    def test_continuation_without_publication_clock(self):
+        first=deepcopy(self.r);first['source_publication_utc']=None
+        with self.assertRaises(ValueError):admitted(first)
+        second=completed(self.v);second['source_publication_utc']=None
+        v=admitted(second,T+timedelta(minutes=6))
+        p.validate_progress_transition(self.v,v,self.a,self.a,T+timedelta(minutes=6))
+        self.assertIsNone(v['receipt']['source_publication_utc'])
