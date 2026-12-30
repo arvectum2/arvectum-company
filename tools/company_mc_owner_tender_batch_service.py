@@ -112,7 +112,7 @@ class BatchLedger:
 
 class OwnerBatchApprovalService:
     """Trusted optional composition. The HTTP handler must authenticate owner first."""
-    def __init__(self,*,binding,port,registry_port,host,ledger,clock=None):
+    def __init__(self,*,binding,port,registry_port,host,ledger,clock=None,won_scope=None):
         need(type(binding) is N.OwnerReviewBinding and port.binding==binding)
         rb=registry_port.binding
         need(type(rb) is OwnerBinding and rb.organization_id=="arvectum"
@@ -120,6 +120,8 @@ class OwnerBatchApprovalService:
         need(type(ledger) is BatchLedger)
         self.binding=binding;self.port=port;self.registry_port=registry_port;self.host=host
         U._host(host)
+        need(won_scope is None or type(won_scope) is B.WonReviewScope)
+        self.won_scope=won_scope
         self.ledger=ledger;self.clock=clock or (lambda:datetime.now(timezone.utc))
         import secrets
         self.secret=secrets.token_bytes(32)
@@ -145,22 +147,22 @@ class OwnerBatchApprovalService:
         return [selected[d] for d in deal_ids]
 
     def _deal_ids(self,reviews):
-        return [B.submitted_args(r["exact_arguments"])["deal_id"] for r in reviews]
+        return [B.lifecycle_args(r["exact_arguments"])["deal_id"] for r in reviews]
 
     def prepare(self,ids):
         ids=B._ids(ids)
         reviews=[self._review(i) for i in ids]
         rows=self._rows(self._deal_ids(reviews));now=self.clock()
-        m=B.build_batch(self.binding,ids,reviews,now)
-        p=U.build_review_page(m,self.binding,m.digest,rows,now)
-        f=U.issue_form(p,self.binding,p.digest,self.host,self.secret,now)
+        m=B.build_batch(self.binding,ids,reviews,now,won_scope=self.won_scope)
+        p=U.build_review_page(m,self.binding,m.digest,rows,now,won_scope=self.won_scope)
+        f=U.issue_form(p,self.binding,p.digest,self.host,self.secret,now,won_scope=self.won_scope)
         self.ledger.put(f["nonce"],"plan",{
             "schema":"amc.batch-plan/1","host":self.host,"actor":self.binding.actor_id,
             "owner_identity_sha256":self.binding.owner_identity_sha256,
             "reviewed_at":now.isoformat(),"batch_sha256":m.digest,"manifest":m.raw.decode("utf-8"),
             "page_sha256":p.digest,"page":p.raw.decode("utf-8"),"form":f,
         })
-        return U.render_candidate(p,self.binding,p.digest,self.host,self.secret,self.clock(),issued=f)
+        return U.render_candidate(p,self.binding,p.digest,self.host,self.secret,self.clock(),issued=f,won_scope=self.won_scope)
 
     def _plan(self,nonce):
         v=self.ledger.get(nonce,"plan")
@@ -172,8 +174,8 @@ class OwnerBatchApprovalService:
         m=B.BatchReview(v["manifest"].encode("utf-8"),v["batch_sha256"])
         p=U.ReviewPage(v["page"].encode("utf-8"),v["page_sha256"])
         at=datetime.fromisoformat(v["reviewed_at"])
-        B._validated(m,self.binding,m.digest,at)
-        U._page(p,self.binding,p.digest,at)
+        B._validated(m,self.binding,m.digest,at,won_scope=self.won_scope)
+        U._page(p,self.binding,p.digest,at,won_scope=self.won_scope)
         need(p.checked()["batch_sha256"]==m.digest)
         return v,m,p,at
 
@@ -231,8 +233,8 @@ class OwnerBatchApprovalService:
         _,m,p,at=self._plan(nonce)
         attempts=self._attempts(nonce,m,p)
         now=self.clock()
-        summary=B.reconcile_native_receipts(m,self.binding,m.digest,attempts,reviewed_at=at,now=now)
-        html=U.render_receipt_candidate(m,self.binding,m.digest,p,p.digest,attempts,reviewed_at=at,now=now)
+        summary=B.reconcile_native_receipts(m,self.binding,m.digest,attempts,reviewed_at=at,now=now,won_scope=self.won_scope)
+        html=U.render_receipt_candidate(m,self.binding,m.digest,p,p.digest,attempts,reviewed_at=at,now=now,won_scope=self.won_scope)
         # Nonce is not an authority or a native ticket; status is owner-only.
         html=html.replace("</main>",'<p><a href="'+U.PATH+'?status='+nonce+'">Обновить результат сверки</a></p></main>')
         code=200 if summary["state"]=="ALL_NATIVE_APPROVAL_RECEIPTS_CONFIRMED_NOT_EXECUTED" else 409
@@ -248,7 +250,7 @@ class OwnerBatchApprovalService:
         args={"page":p,"held_page_digest":p.digest,"held_batch_digest":m.digest,
               "binding":self.binding,"host":self.host,"secret":self.secret,
               "host_headers":host_headers,"origin_headers":origin_headers,"method":method,
-              "path":path,"content_type":content_type}
+              "path":path,"content_type":content_type,"won_scope":self.won_scope}
         U.validate_form_binding(raw,**args,now=self.clock())
         # A prior claim is never replayed, even when it produced no receipt.
         if self.ledger.get(nonce,"claim") is not None:

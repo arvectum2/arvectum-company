@@ -6,6 +6,8 @@ import {mkdtemp,writeFile,mkdir,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createHash} from 'node:crypto';
+const won=process.env.WON_FIXTURE==='1';
+const count=won?4:5;
 const tmp=await mkdtemp(join(tmpdir(),'amc-batch-route.'));
 let py,chrome;
 const run=(args,input)=>{
@@ -29,7 +31,18 @@ from tools import company_mc_owner_server as S
 from tools import company_mc_owner_tender_batch_page as U
 with HTTPServer(("127.0.0.1",0),BaseHTTPRequestHandler) as server:
     host="127.0.0.1:"+str(server.server_port)
-    cfg,ids,native,registry,adapter=make_services(Path(sys.argv[1]).resolve(strict=True),host)
+    if sys.argv[4]=="won":
+        from test_company_mc_owner_tender_batch_won import won_fixture
+        from test_company_mc_owner_tender_batch_service import BIND,DIGEST,FakeNative,Registry
+        from test_company_mc_owner_tender_batch_review import NOW
+        from tools.company_mc_owner_tender_batch_service import OwnerBatchApprovalService,BatchLedger
+        ids,reviews,rows,scope=won_fixture()
+        cfg={"owner_login_sha256":DIGEST,"host":host}
+        native=FakeNative(reviews);registry=Registry(rows)
+        adapter=OwnerBatchApprovalService(binding=BIND,port=native,registry_port=registry,host=host,
+                  ledger=BatchLedger(Path(sys.argv[1]).resolve(strict=True)),clock=lambda:NOW,won_scope=scope)
+    else:
+        cfg,ids,native,registry,adapter=make_services(Path(sys.argv[1]).resolve(strict=True),host)
     base=S.handler_for(cfg,registry,tender_approval_service=native,tender_batch_approval_service=adapter)
     class Owner(base):
         def do_POST(self):
@@ -41,7 +54,7 @@ with HTTPServer(("127.0.0.1",0),BaseHTTPRequestHandler) as server:
     server.socket=ctx.wrap_socket(server.socket,server_side=True)
     print(json.dumps({"host":host,"path":U.PATH+"?ids="+",".join(ids)}),flush=True)
     server.serve_forever()
-`,ledger,cert,key],{stdio:['ignore','pipe','inherit']});
+`,ledger,cert,key,won?"won":"submit"],{stdio:['ignore','pipe','inherit']});
   let logs='',lines=[];
   py.stdout.on('data',b=>{logs+=b;let i;while((i=logs.indexOf('\n'))>=0){lines.push(JSON.parse(logs.slice(0,i)));logs=logs.slice(i+1);}});
   const wait=async test=>{for(let i=0;i<200;i++){if(test())return;await new Promise(r=>setTimeout(r,50));}throw new Error('fixture timeout');};
@@ -80,23 +93,23 @@ with HTTPServer(("127.0.0.1",0),BaseHTTPRequestHandler) as server:
   await send('Page.enable',{});
   await send('Page.navigate',{url:base+lines[0].path});
   for(let i=0;i<160;i++){
-    if(await val('document.querySelectorAll(".cards section").length===5'))break;
+    if(await val('document.querySelectorAll(".cards section").length==='+count))break;
     await new Promise(r=>setTimeout(r,50));
   }
-  assert.equal(await val('document.querySelectorAll(".cards section").length'),5);
+  assert.equal(await val('document.querySelectorAll(".cards section").length'),count);
   assert.equal(await val('document.forms.length'),1);
-  assert.equal(await val('document.querySelector("button").textContent'),'Подтвердить все 5 точных операций');
+  assert.equal(await val('document.querySelector("button").textContent'),won?'Подтвердить все 4 точные операции':'Подтвердить все 5 точных операций');
   assert.equal(lines.length,1); // no native APPROVE before the synthetic owner click
   await val('document.querySelector("button").click()');
   await wait(()=>lines.length>=2);
   for(let i=0;i<160;i++){
-    if(await val('document.body.innerText.includes("5/5 разрешений ARC подтверждено")'))break;
+    if(await val('document.body.innerText.includes("'+count+'/'+count+' разрешений ARC подтверждено")'))break;
     await new Promise(r=>setTimeout(r,50));
   }
-  assert.equal(await val('document.body.innerText.includes("5/5 разрешений ARC подтверждено")'),true);
+  assert.equal(await val('document.body.innerText.includes("'+count+'/'+count+' разрешений ARC подтверждено")'),true);
   assert.equal(await val('document.body.innerText.includes("Работа с карточками ещё не выполнена")'),true);
-  assert.deepEqual(lines[1],{origin:[base],approvals:5,writes:0});
-  console.log(JSON.stringify({state:'SYNTHETIC_HTTPS_OWNER_POST_PASS',origin_same:true,native_fixture_approvals:5,registry_writes:0,real_native_calls:0}));
+  assert.deepEqual(lines[1],{origin:[base],approvals:count,writes:0});
+  console.log(JSON.stringify({state:'SYNTHETIC_HTTPS_OWNER_POST_PASS',origin_same:true,native_fixture_approvals:count,registry_writes:0,real_native_calls:0}));
 }finally{
   if(chrome){chrome.kill('SIGTERM');await new Promise(r=>setTimeout(r,500));}
   if(py)py.kill('SIGTERM');

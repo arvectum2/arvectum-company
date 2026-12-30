@@ -251,3 +251,47 @@ and produces zero approvals. Strict marker readback rejects mismatched
 record SHA, too-early timestamp and a timestamp later than observation.
 Combined 33 unit tests and isolated genuine HTTPS browser positive fixture
 pass. No real native calls, active changes or registry writes.
+
+### Narrow historical WON continuation
+
+The owner requested a second exact batch for four previously submitted,
+signed historical procurements. The current lane remains submission flag
+only by default. A new optional WonReviewScope in the trusted launcher
+must contain precisely four independently reviewed exact request SHA-256
+and complete canonical current row SHA-256 pairs, plus the exact reviewed
+source/preimage packet SHA-256. Do not accept these digests from browser,
+chat, query, or a generic executor. The release composition independently
+pins the private scope artifact and owner-approved source packet before
+instantiating WonReviewScope and passing won_scope= to the existing optional
+batch service. No scope = no WON review, even if the native request exists.
+
+This deliberately supports only a homogeneous batch of all four exact
+RECORD_OUTCOME requests with outcome={"owner_outcome":"WON"}, exact reviewed
+owner-chat evidence reference and same revision. No mixed operation batch,
+subset, arbitrary outcome, owner decision, rank, award, date, contract edit,
+archive or AWM handoff. The current canonical row must be submitted=true,
+PENDING, active, owner-reported, exact pinned revision/row hashes, no lot or
+handoffs, signed contract and known positive recorded offer/contract amounts;
+existing award/date/ranking facts must be unknown. The four request digests
+are independently matched before showing the page, and each full row hash
+is checked before review, fresh POST, and per-ID native approval. The
+owner-specific form, earliest expiry, one-use durable intent and native
+approval mechanisms remain unchanged. The WON page shows pending→won; actual
+offer/contract amounts retained, award/date/place unknown and no AWM
+activation. Signed contract and owner/protocol evidence corroborate outcome;
+neither matching anonymous bid price nor partial OCR is sufficient to infer
+official participant identity/award. Native receipt still does not mean an
+outcome was written.
+
+No real owner data or proof packet is stored in Git. Separate private
+artifact holds full exact current readbacks and source evidence pin. Local
+offline validation using actual four typed rows and exact requests with
+clearly synthetic native review envelopes passed 4/4; zero live native
+approval calls. New synthetic tests cover wrong outcome, award/date/rank,
+decision/AWM extra fields, mixed/subset/unpinned scope, unknown signed,
+stale revision, lot, current row substitution, partial status and no retry.
+39 combined Python3.15.3 unit tests and both genuine isolated HTTPS Chrome
+positive fixtures pass: four fake native approvals for the pinned WON
+fixture and five for submission; registry writes and real native calls both
+zero. Candidate remains disabled unless separately independently accepted
+and explicitly composed in the protected AMC release.
