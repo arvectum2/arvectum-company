@@ -107,3 +107,48 @@ durability, source of current readback, private custody, native sequential
 composition (including restart/timeout/concurrent replay), signed receipts,
 canonical mutation & independent ordinary-chat verification. No protected
 runtime update or production approval is implied by this design.
+
+## Page candidate (separate source delta; no live route)
+
+company_mc_owner_tender_batch_page.py renders one exact selected set with
+human-readable buyer, title, procedure, card/revision, current→proposed
+submission flag, unchanged price/date/decision/result/contract, effective
+expiry, and collapsible exact per-operation arguments and digests. The
+independently obtained canonical row hash and human labels are pinned into
+a second immutable page manifest before display, then re-read and compared
+at POST preflight. The form has one explicit "Подтвердить все N точных
+операций" action, no native ticket or hidden executable instructions.
+There is no form submission implementation in an active handler; the
+candidate PATH is reserved in this source only.
+
+The proposed form MAC binds owner digest/actor, intended HTTPS Host,
+POST/route, batch SHA, page SHA, ordered IDs, earliest expiry, server nonce
+and exact APPROVE_EXACT_BATCH button. The pure validator requires single
+exact Host and Origin headers, actual method/path/content type, strict
+unique form keys, digest/selection/nonce/MAC matches, fresh identical
+native reviews and canonical current rows. It uses same-origin Referrer-
+Policy and form-action self, per A5 source correction; it does not relax
+the Origin check or accept null/Referer as a fallback. Return state is
+FORM_MATCHED_REQUIRES_DURABLE_NONCE_AND_NATIVE_APPROVAL, not permission.
+The future real handler must authenticate actual owner from trusted ingress,
+issue and retain nonce/manifest privately, claim the nonce once durably
+before native composition, check current time again and preserve existing
+native per-ID constraints. The candidate does not implement those live
+sensitive steps.
+
+Receipt rendering uses individually validated native receipts, distinguishes
+confirmed, uncertain, stopped and not attempted, and never says a card
+has been changed merely because permission exists. No automatic retry.
+
+Candidate browser fixture loads only a synthetic local HTML file in an
+isolated headless Chrome profile, no live endpoint, network, click or
+native operation. At widths 320/390/768/1440 CSS px, five cards, one form,
+one exact approval button, no horizontal overflow. Desktop at 1440×900:
+button top 763 px, so the synthetic five-card set and one explicit action
+fit on one screen; narrower displays intentionally scroll vertically.
+Pure POST/markup tests cover missing/null/foreign/duplicate Origin, Host,
+method/path/content type, changed form/decision/nonce, changed labels and
+canonical rev, exact MAC, real HTML escaping, no native ticket exposure,
+and partial receipt handling. Live authenticated browser POST, durable
+nonce ledger, protected release, and actual native/DB integration remain
+mandatory separate independent acceptance cases.
