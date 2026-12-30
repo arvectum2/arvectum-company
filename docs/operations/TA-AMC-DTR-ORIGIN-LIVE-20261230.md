@@ -1,0 +1,11 @@
+# TA-AMC 30.12.2026 · Minimal readback and owner form repair
+
+Exact new read-only renderer admission V2 manifest SHA256 d4a56bca8fd9ecb1f5b66f9e9f1d5564ea1633df14139b297db3daeadbb787fd, independent GO 4fb633e0e8fe4263b4e709981186f1da3766f61d4f64e9844f054883f6494754, exact owner confirmation after independent review. Preserved original immutable backend and its existing authorization, data source and custody; no provider request or data writes. Native preflight PG19 schema133, 120 owner records / 4 contracts, approval enabled.
+
+Actual isolated HTTPS browser: old no-referrer form sent Origin:null, existing exact-Origin check correctly rejected 403; new authenticated form-only same-origin header sends exact origin, invalid CSRF still rejected 400. No actual approval performed by reviewer. Root/nonform stays no-referrer; exact owner identity, POST Origin and CSRF checks unchanged. Source a8bf63e7.
+
+Two earlier switch attempts rolled back: launchd deregistration asynchronous, then macOS refused stdout on external SSD (Operation not permitted). Original files restored hash-exact and portal root/registry/approval 200. Third attempt used only home log paths, exact quiescent preimages and race-safe process registration. Actual 21:47:16 MSK activation receipt: root200 no-referrer, registry200 same-origin, tender-approvals200 same-origin, direct unauthenticated403. Exact per-ID approval GET verified 200/same-origin. Natural DTR collector first receipt pending, old archive incomplete. No actual client tender submission, AWM change or EIS restart.
+
+Pre-existing-after-legitimate-restart analysis GET503 confirmed on restored old process *before* V2 and unchanged after; catalog HEAD works. Independently isolated cause: the historical Positive19 operational receipt pins the former AMC process PID/start/plist, rejects legitimate new process on read. Do not rewrite historical seals or disable protected gates. Separate repeatable current-process re-admission needed.
+
+Original workflow UI 539ccc6, preview digest 700a495 and batch-review pure contract not deployed by this minimal switch; remain separate source candidates. Per-operation approval is still native, one-use. Bulk owner review requires separately admitted actual UI/transport, no automatic approval from chat text. AC12/13/15/16/17/18/19 not declared closed.
