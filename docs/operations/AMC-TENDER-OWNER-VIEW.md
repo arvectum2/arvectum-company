@@ -17,3 +17,49 @@ SIBUR coverage nor shortlist proves open whole-market or GEH coverage.
 This pure renderer does not access the network or database, trigger any
 collector, or submit anything. The parent private AMC owner endpoint and
 source refresh publisher are separate deployment actions. No change to AWM.
+
+## TA-AMC-END-TO-END-01 · Owner workflow and scoped daily preview
+
+The existing AMC home keeps discovery on `/#arvectum-tenders` and renders a
+visible archive timestamp, age over 24h, archive-plan region codes and verified
+slice denominators per law. Where a valid observation exists, the displayed
+attempt is dated separately from the archive. A successful attempt never
+implies a fresh or complete market; incomplete and unavailable views are
+not green. Scope comes from the existing validated export, not a hard-coded
+geography claim. Sionika input and rendering are unchanged.
+
+The same home page contains a read-only, collapsed preview for the current
+source slice: today's published candidates in the slice, rows needing data
+review and at most three upcoming source deadlines. Expired rows do not
+appear, and unknown deadlines are not counted as dates. No validated slice
+means unknown, not zero. This preview is not delivery, an independent market
+query, a recommendation, an auction date, or a confirmed legal status.
+
+The same owner registry accepts a read-only `stage` query and retains its
+search, sorting, archive filter, forms and authorization. Stages are disjoint:
+archived; reported winner (with canonical linked, non-archived signed
+contract if actually present); recorded loss/other result; actual recorded
+submission pending outcome; owner GO without submission; undecided, deferred,
+and NO-GO. Native results or linked contracts are not inferred from a
+historical owner annotation or AI recommendation. Conflicting notes show a
+reconciliation prompt without changing values. Discovery, analysis and the
+operator's next step are linked from the existing interface; analysis data
+are not fetched per registry row.
+
+Boundaries: AC15 source presentation and AC16 preview only. A1 owns
+verified wider DTR coverage and operational freshness, A2/A3 own evidence
+availability/analysis, A4 owns reconciliation/auction lifecycle and typed skips.
+Production admission/refresh, a durable authorized digest channel, 72-hour
+observation and independent acceptance are not established by these tests.
+
+Verification (fixture only, does not read production or send anything):
+
+```sh
+python3.15 -B -m unittest discover -s tests -p 'test_company_mc*.py'
+TEST_OUTPUT=/absolute/private/scratch PYTHON=/opt/homebrew/bin/python3.15 node tests/amc-tender-operator-browser.mjs
+```
+
+The optional browser test uses the existing owner GET handler on an ephemeral
+loopback port with synthetic data and identity. It checks 320, 393 and 1280 px,
+stage navigation and filtering, no horizontal overflow, scoped coverage and
+collapsed details; two synthetic 393 px screenshots are written to scratch.

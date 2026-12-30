@@ -351,6 +351,74 @@ def _combined(value,now):
     return "Комбинированная попытка СИБУР/ГЭХ: "+("начата" if state=="in_progress" else "записано завершение")+", "+_fmt(when)+". Полнота не подтверждена."
 
 
+_ATTEMPT_TEXT={
+    "PASS":"обработка завершилась","NO_WORK":"нет новых доступных срезов",
+    "DAILY_TICK_CAP":"пауза до следующего дня","PAUSE_RESOURCE":"пауза по ресурсам",
+    "PAUSED":"приостановлено","HOLD":"требуется проверка",
+    "HOLD_SOURCE_REVIEW":"источник требует проверки",
+    "STOPPED_OWNER_OR_REVIEW":"остановлено или требует проверки",
+    "PILOT_EXPIRED":"срок пилота истёк",
+    "HOLD_PREVIOUS_INCOMPLETE_TICK":"предыдущая попытка неполная",
+    "HOLD_CLOCK_OR_RECEIPT":"проверка часов или записи",
+    "HOLD_INPUT_OR_EVIDENCE":"входные данные требуют проверки",
+}
+
+
+def _archive_operator_status(v,now,shadow):
+    profiles=v["profile_coverage"]["profiles"]
+    slices=[("44-ФЗ" if x["law"]=="44fz" else "223-ФЗ")+": "
+            +str(x["verified_cells"])+"/"+str(x["planned_cells"])
+            for x in profiles.values() if x["planned_cells"]]
+    regions=sorted({x["slice"].split("-")[4] for x in v["source_cells"]})
+    archive_at=_clock(v["observed_at_utc"])
+    age=" · старше суток" if now-archive_at>timedelta(days=1) else ""
+    a=shadow["attempt"] if shadow is not None else None
+    attempt="Последняя попытка обновления не подтверждена."
+    if a is not None and a["read_state"]=="OBSERVED":
+        at=_clock(a["observed_at_utc"])
+        attempt="Последняя попытка "+_fmt(at)+": "+_ATTEMPT_TEXT[a["status"]]+"."
+        if now-at>timedelta(minutes=30):attempt+=" Более свежих сведений о запуске нет."
+    return ('<div class="amc-tender-status"><p><strong>Рынок проверен не полностью.</strong> '
+        'Срез: '+esc(_fmt(archive_at)+age)+'.</p><p>'+
+        esc(("Регионы в плане: "+", ".join(regions)+". ") if regions else "")+
+        esc(("Проверено в плане · "+" · ".join(slices)+". ") if slices else "")+
+        esc(attempt)+'</p></div>')
+
+
+_DTR_REVIEW_TEXT={
+    "METHOD_UNCONFIRMED":"способ закупки",
+    "PUBLICATION_UNCONFIRMED":"дата публикации",
+    "BUYER_UNCONFIRMED":"заказчик",
+    "DEADLINE_UNCONFIRMED":"срок подачи",
+    "DEADLINE_CHRONOLOGY_UNCONFIRMED":"противоречие в датах",
+    "PRICE_UNCONFIRMED":"начальная цена",
+    "OFFICIAL_LINK_UNCONFIRMED":"официальная ссылка",
+}
+
+
+def _daily_preview(v,rows,now):
+    # Read-only preview inside AMC; no send, no alert, no plan-completeness claim.
+    p='<details class="amc-tender-preview"><summary>Предпросмотр закупочной сводки</summary>'
+    if not any(x["verified_cells"] for x in v["profile_coverage"]["profiles"].values()):
+        return p+'<p>Нет подтверждённого объёма. Число кандидатов и сроки неизвестны.</p></details>'
+    visible=[r for r,_ in rows]
+    new=sum(r["published_utc"] is not None and _clock(r["published_utc"]).astimezone(MSK).date()==now.astimezone(MSK).date()
+            for r in visible)
+    review=sum(r["state"]=="NEEDS_REVIEW" for r in visible)
+    upcoming=sorted(((d,r) for r,d in rows if d is not None),
+                    key=lambda item:(item[0],item[1]["law"],item[1]["registry_number"]))[:3]
+    items=[]
+    for d,r in upcoming:
+        name=esc(r["title"])
+        items.append('<li>'+esc(_fmt(d))+' · '+name+('</li>' if r["state"]!="NEEDS_REVIEW" else ' · нужна проверка</li>'))
+    return p+('<p>Только этот датированный срез. Карточек с датой публикации сегодня: '
+        +str(new)+'. Требуют проверки данных: '+str(review)+'.</p>'+
+        ('<p>Ближайшие известные сроки из извещений:</p><ol>'+''.join(items)+'</ol>' if items else
+         '<p>Ближайшие сроки в этом срезе не подтверждены.</p>')+
+        '<p>Статусы подачи, решения и результаты смотрите в реестре участия. '
+        'Не является отправленным уведомлением или проверкой текущего статуса ЕИС.</p></details>')
+
+
 def _active_archive_html(value,now,shadow_status=None):
     # An immutable source slice is never promoted into whole-market or live
     # legal-status confirmation. Known expired dates disappear, while unknown
@@ -358,15 +426,17 @@ def _active_archive_html(value,now,shadow_status=None):
     from tools.company_mc_dtr_active_shortlist import validate_projection
     v=validate_projection(value,now)
     stamp=_fmt(_clock(v["observed_at_utc"]))
-    shown=[];review=[];expired=0
+    shown=[];review=[];eligible=[];expired=0
     for r in v["rows"]:
         expiry=_clock(r["deadline_utc"]) if r["deadline_utc"] is not None else None
         if expiry is not None and expiry<=now:
             expired+=1;continue
+        eligible.append((r,expiry))
         price=format(Decimal(r["price_rub"]),",.2f").replace(","," ")+" ₽" if r["price_rub"] is not None else "Не подтверждена"
         link='<a href="'+esc(r["official_url"])+'" rel="noopener noreferrer">Карточка ЕИС</a>' if r["official_url"] is not None else "Не подтверждена"
-        desc=("Релевантна DTR; условия участия и текущий статус не проверены."
-              if r["state"]=="OBSERVED_CANDIDATE" else "Нужна проверка полей/срока/цены. Не подтверждённый допуск.")
+        desc=("Релевантна DTR. Проверить условия участия и текущий статус."
+              if r["state"]=="OBSERVED_CANDIDATE" else "Сверить: "+
+              ", ".join(_DTR_REVIEW_TEXT[k] for k in r["review_reasons"])+". Допуск не подтверждён.")
         law="44-ФЗ" if r["law"]=="44fz" else "223-ФЗ"
         row='<tr><th scope="row">'+esc(r["title"])+'</th><td>'+esc(r["buyer"] or "Не подтверждён")+'</td><td>'+esc(price)+'</td><td>'+esc(_fmt(expiry) if expiry is not None else "Не подтверждён")+'</td><td>'+law+'</td><td>'+link+'</td><td>'+esc(desc)+'</td></tr>'
         (shown if r["state"]=="OBSERVED_CANDIDATE" else review).append(row)
@@ -398,7 +468,7 @@ def _active_archive_html(value,now,shadow_status=None):
             if row["revision_holds"]:t+=" Не разрешены версии извещений: "+str(row["revision_holds"])+"."
         coverage.append(t)
     if expired:coverage.append("Не показаны карточки с истёкшим указанным сроком: "+str(expired)+".")
-    return summary+body," ".join(coverage)
+    return _archive_operator_status(v,now,shadow_status)+_daily_preview(v,eligible,now)+summary+body," ".join(coverage)
 
 
 def _shadow_diagnostic(v,archive,now):
@@ -419,11 +489,7 @@ def _shadow_diagnostic(v,archive,now):
     days=sorted({x["slice"].split("-",1)[1][:10] for x in archive["source_cells"] if x["status"]=="VERIFIED"})
     if days:text+="Даты подтверждённых архивных срезов: "+", ".join(days)+". "
     if a["read_state"]=="OBSERVED":
-        translations={"PASS":"обработка завершилась","NO_WORK":"новых доступных ячеек нет","DAILY_TICK_CAP":"пауза до следующего дня",
-          "PAUSE_RESOURCE":"пауза по ресурсам","PAUSED":"приостановлено","HOLD":"приостановлено для проверки","HOLD_SOURCE_REVIEW":"источник требует проверки",
-          "STOPPED_OWNER_OR_REVIEW":"остановлено или требует проверки","PILOT_EXPIRED":"срок пилота истёк","HOLD_PREVIOUS_INCOMPLETE_TICK":"предыдущая попытка неполная",
-          "HOLD_CLOCK_OR_RECEIPT":"проверка часов или записи","HOLD_INPUT_OR_EVIDENCE":"входные данные требуют проверки"}
-        text+="Последняя опубликованная попытка: "+translations.get(a["status"],"состояние не подтверждено")+" "+_fmt(_clock(a["observed_at_utc"]))+"."
+        text+="Последняя опубликованная попытка: "+_ATTEMPT_TEXT.get(a["status"],"состояние не подтверждено")+" "+_fmt(_clock(a["observed_at_utc"]))+"."
         if now-_clock(a["observed_at_utc"])>timedelta(minutes=30):text+=" Более 30 минут назад; новое состояние запуска не подтверждено."
     else:text+="Запись опубликованной попытки не подтверждена."
     return status,text+" Это не общая выдача рынка."
@@ -443,8 +509,8 @@ def render_tender_sections(*,dtr_receipt=None,sibur_shortlist=None,soap_scope=No
     except (ValueError,KeyError,TypeError,OverflowError,AttributeError):
         soap="Ограниченная SOAP-проверка не подтверждена."
         note="Актуальная автоматическая выдача не подтверждена. "
-    auto=_table(("Закупка","Заказчик","НМЦ","Срок подачи","Закон","Официальная ссылка","Фильтр"),
-        '<tr><td colspan="7">'+esc(note+"Подтверждённые автоматические карточки не получены; это не означает отсутствие закупок.")+'</td></tr>')
+    auto=('<details class="amc-tender-preview"><summary>Предпросмотр закупочной сводки</summary><p>Подтверждённая выгрузка недоступна; число кандидатов и сроки неизвестны.</p></details>'+_table(("Закупка","Заказчик","НМЦ","Срок подачи","Закон","Официальная ссылка","Фильтр"),
+        '<tr><td colspan="7">'+esc(note+"Подтверждённые автоматические карточки не получены; это не означает отсутствие закупок.")+'</td></tr>'))
     active_diagnostic=None;shadow_diagnostic=None;shadow=None
     if dtr_shadow_status is not None:
         try:shadow,shadow_diagnostic=_shadow_diagnostic(dtr_shadow_status,dtr_active_export,now)
@@ -462,7 +528,10 @@ def render_tender_sections(*,dtr_receipt=None,sibur_shortlist=None,soap_scope=No
       '.amc-tender-table th,.amc-tender-table td{padding:10px;border-bottom:1px solid #e4e9ed;vertical-align:top}'
       '.amc-tender-table thead{background:#eef5f4}.amc-tender-table th[scope=row]{min-width:220px}'
       '.amc-tender-warning{border-left:3px solid #b5843c;padding-left:10px}.amc-tender-diagnostics{color:#647381;margin-top:12px;font-size:.88rem}'
-      '.amc-tender-diagnostics summary{cursor:pointer}'
+      '.amc-tender-diagnostics summary,.amc-tender-preview summary{cursor:pointer}'
+      '.amc-tender-status{padding:.45rem .8rem;background:#fff5e4;border:1px solid #e9ca91;border-radius:9px;margin-bottom:.65rem}'
+      '.amc-tender-preview{padding:.5rem .8rem;border:1px solid #dbe5e5;border-radius:9px;margin-bottom:.65rem}'
+      '.amc-tender-preview li,.amc-tender-preview a{overflow-wrap:anywhere}'
       '.amc-mobile-label{display:none}'
       '@media(max-width:600px){'
       '.amc-tender-scroll{overflow:visible;border:0;border-radius:0}'
