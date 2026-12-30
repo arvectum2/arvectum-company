@@ -34,3 +34,35 @@ The original one-listing terminal still requires its exact timestamp.
 A bootstrap chain binds both the original and continuation to the same
 previously admitted archive report and shortlist hashes. Continuation authority
 must have its own distinct exact receipt hash, never reuse original authority.
+
+### Actual owner portal read-side release, 2026-12-30
+
+V5 scope `OWNER_EXACT_SCOPED_ARCHIVE_PROGRESS_READ_ONLY_UI` was independently
+reviewed and explicitly authorized by the owner. Exact native package manifest
+`5e9f928a77698d509971bbe1512613c138c548ba9a9d8af49607f62711c03330`.
+At 23:13:50 MSK the actual owner portal was switched after a successful native
+read-only preflight (PostgreSQL 19, schema 133, 120 registry cards, four existing
+contracts, 175 catalog fields). The prior exact portal is preserved for rollback.
+Actual root, registry, analysis list, known analysis card and owner review GETs
+returned HTTP 200; invalid batch route 400 and direct origin 403 as before.
+Existing owner authorization rules and durable native batch ledger are unchanged.
+
+This minimal production release is **portal-only**. The exact independently
+reviewed historical source-pair is read via the already authorized owner home
+renderer and validated against the independently supplied current archive.
+Its final actual observation was at 22:57 MSK: one Moscow 44-FZ cell, 8/8 verified
+archives, 789 XML documents, 775 unique latest notices, 3 preliminary filter
+matches and 772 exclusions; seven of eight planned cells not observed.
+Two separately screened candidates passed the profile price ceiling, but no
+current eligibility/status or live shortlist publication was established.
+The distinct global archive, both incomplete DTR launch states, Sionika and
+all eight existing metadata inputs remain unchanged. No current market
+completeness, no automated provider dispatch, no new registry/business
+record and no metadata-writer change were performed. The actual page showed
+the new bounded observation and old source warnings together. The display
+automatically becomes dated retained history after the 30-minute observation
+window; future receipt publication needs separately admitted source evidence.
+
+The source-only optional canonical metadata writer support above remains
+available for separate future admission; it was not activated by V5. No
+metadata compatibility rollback is needed for this portal-only deployment.
