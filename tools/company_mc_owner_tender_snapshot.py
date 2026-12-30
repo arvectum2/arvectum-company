@@ -7,9 +7,11 @@ from tools.company_mc_owner_tenders_view import _dtr,_sibur,_manual,_soap,_combi
 from tools.company_mc_dtr_active_shortlist import validate_projection
 from tools.company_mc_owner_geh_shortlist import validate_geh_shortlist
 from tools.company_mc_dtr_shadow_pointer import validate_display,validate_display_archive
+from tools.company_mc_dtr_partial_attempt import (validate_progress, validate_against_archive,
+    require_fresh, retain_unavailable, validate_progress_transition)
 
 _VALIDATORS={"dtr_receipt":_dtr,"sibur_shortlist":_sibur,"soap_scope":_soap,
-             "arvectum_manual":_manual,"sionika_combined":_combined,"dtr_active_export":validate_projection,"dtr_shadow_status":validate_display,"geh_shortlist":validate_geh_shortlist}
+             "arvectum_manual":_manual,"sionika_combined":_combined,"dtr_active_export":validate_projection,"dtr_shadow_status":validate_display,"geh_shortlist":validate_geh_shortlist,"dtr_partial_attempt":validate_progress}
 _FILENAME="owner-amc-tenders.json"
 
 
@@ -20,6 +22,7 @@ def _source_clock(key,value):
     elif key=="dtr_active_export":raw=value["observed_at_utc"]
     elif key=="arvectum_manual":raw=value["observed_at"]
     elif key=="geh_shortlist":raw=value["generated_at_utc"]
+    elif key=="dtr_partial_attempt":raw=value["receipt"]["observed_at_utc"]
     else:
         row=value["sionika"].get("last_attempt")
         if row is None:return None
@@ -33,6 +36,7 @@ def _progress(old,new):
         req("dtr_shadow_status" in new and ("dtr_active_export" not in old or "dtr_active_export" in new))
     for key in old.keys() & new.keys():
         a,b=old[key],new[key]
+        if key=="dtr_partial_attempt":continue # exact typed transition checked inside writer lock
         if key=="dtr_shadow_status":
             for k in ("archive_observed_at_utc","last_publication_utc","last_attempt_observed_at_utc"):
                 if a[k] is not None:req(b[k] is not None and datetime.fromisoformat(b[k])>=datetime.fromisoformat(a[k]))
@@ -76,6 +80,9 @@ def write_tender_inputs(directory,inputs,now):
     now=now.astimezone(timezone.utc)
     for k,v in inputs.items():_VALIDATORS[k](v,now)
     if "geh_shortlist" in inputs:req(inputs["geh_shortlist"]["publication_state"]=="ADMITTED")
+    if "dtr_partial_attempt" in inputs:
+        validate_against_archive(inputs["dtr_partial_attempt"],inputs.get("dtr_active_export"),now)
+        require_fresh(inputs["dtr_partial_attempt"],now)
     if "dtr_shadow_status" in inputs:
         validate_display_archive(inputs["dtr_shadow_status"],inputs.get("dtr_active_export"),now)
     obj={"schema":"company.mc.owner-tender-inputs/1","generated_at_utc":now.isoformat(),"inputs":dict(inputs)}
@@ -95,9 +102,18 @@ def write_tender_inputs(directory,inputs,now):
                 retained=dict(prior["inputs"]["geh_shortlist"],publication_state="UNAVAILABLE_AFTER_ADMISSION")
                 validate_geh_shortlist(retained,now)
                 obj["inputs"]["geh_shortlist"]=retained
+            previous=prior["inputs"];candidate=obj["inputs"]
+            if "dtr_partial_attempt" in previous and "dtr_partial_attempt" not in candidate:
+                candidate["dtr_partial_attempt"]=retain_unavailable(previous["dtr_partial_attempt"],candidate.get("dtr_active_export"),now)
+            if "dtr_partial_attempt" in candidate:
+                req(previous.get("dtr_active_export")==candidate.get("dtr_active_export"))
+                validate_progress_transition(previous.get("dtr_partial_attempt"),candidate["dtr_partial_attempt"],
+                    previous.get("dtr_active_export"),candidate.get("dtr_active_export"),now)
             if prior["inputs"]==obj["inputs"]:return "UNCHANGED"
             req(datetime.fromisoformat(prior["generated_at_utc"])<now)
             _progress(prior["inputs"],obj["inputs"])
+        elif "dtr_partial_attempt" in obj["inputs"]:
+            validate_progress_transition(None,obj["inputs"]["dtr_partial_attempt"],None,obj["inputs"].get("dtr_active_export"),now)
         b=(json.dumps(obj,ensure_ascii=False,sort_keys=True,separators=(",",":"),allow_nan=False)+"\n").encode("utf-8")
         req(0<len(b)<=_LIMIT)
         tfd,tmp=tempfile.mkstemp(prefix=".owner-amc-tenders-",dir=d)

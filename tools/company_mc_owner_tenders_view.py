@@ -495,7 +495,7 @@ def _shadow_diagnostic(v,archive,now):
     return status,text+" Это не общая выдача рынка."
 
 
-def render_tender_sections(*,dtr_receipt=None,sibur_shortlist=None,soap_scope=None,arvectum_manual=None,sionika_combined=None,dtr_active_export=None,dtr_shadow_status=None,geh_shortlist=None,now):
+def render_tender_sections(*,dtr_receipt=None,sibur_shortlist=None,soap_scope=None,arvectum_manual=None,sionika_combined=None,dtr_active_export=None,dtr_shadow_status=None,geh_shortlist=None,dtr_partial_attempt=None,now):
     """Pure parent view. No collector, network, eligibility, or market inference."""
     req(type(now) is datetime and now.utcoffset() is not None)
     now=now.astimezone(timezone.utc)
@@ -522,6 +522,13 @@ def render_tender_sections(*,dtr_receipt=None,sibur_shortlist=None,soap_scope=No
         except (ValueError,KeyError,TypeError,OverflowError,AttributeError):
             active_diagnostic="Срез архива не подтверждён."
     dtr=_diagnostic(_dtr,dtr_receipt,now)
+    partial=""
+    if dtr_partial_attempt is not None:
+        from tools.company_mc_dtr_partial_attempt import progress_text
+        try:partial_text=progress_text(dtr_partial_attempt,dtr_active_export,now)
+        except (ValueError,KeyError,TypeError,OverflowError,AttributeError,RecursionError):
+            partial_text="Частичная проверка архивов не подтверждена."
+        partial='<p class="amc-tender-status"><strong>Проверка архивов:</strong> '+esc(partial_text)+'</p>'
     combined=_diagnostic(_combined,sionika_combined,now)
     style=('<style>.amc-tender-scroll{overflow-x:auto;width:100%;border:1px solid #dbe5e5;border-radius:9px}'
       '.amc-tender-table{width:100%;min-width:730px;border-collapse:collapse;text-align:left}'
@@ -548,7 +555,7 @@ def render_tender_sections(*,dtr_receipt=None,sibur_shortlist=None,soap_scope=No
       '.amc-cell-value{display:block;min-width:0;overflow-wrap:anywhere;word-break:normal}'
       '.amc-tender-table tbody td[colspan]{display:block;order:0;border:0}'
       '}</style>')
-    return (style+'<section id="arvectum-tenders"><h2>Закупки · Арвектум</h2><h3>Автоматическая выдача DTR</h3><p class="amc-tender-status"><strong>Состояние запусков DTR:</strong> '+esc(dtr)+'</p>'+auto+
+    return (style+'<section id="arvectum-tenders"><h2>Закупки · Арвектум</h2><h3>Автоматическая выдача DTR</h3><p class="amc-tender-status"><strong>Состояние запусков DTR:</strong> '+esc(dtr)+'</p>'+partial+auto+
        _manual_html(arvectum_manual,now)+ '<details class="amc-tender-diagnostics"><summary>Состояние источников и диагностика</summary><p>'+esc(soap)+'</p>'+('<p>'+esc(active_diagnostic)+'</p>' if active_diagnostic else '')+('<p>'+esc(shadow_diagnostic)+'</p>' if shadow_diagnostic else '')+'</details></section>'+
        '<section id="sionika-tenders"><h2>Закупки · Сионика</h2><h3>СИБУР — отдельная подтверждённая подборка</h3>'+
        _sibur_html(sibur_shortlist,now)+'<h3>ГЭХ / ЭТП ГПБ — отдельная подтверждённая подборка</h3>'+_geh_html(geh_shortlist,now)+

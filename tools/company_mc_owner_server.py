@@ -10,7 +10,7 @@ from tools.company_mc_owner_home import render_amc_home, _awm_link
 _LIMIT=131072
 _CONFIG_KEYS={"schema","host","owner_login_sha256","listen_port","data_directory",
              "project_sha256","awm_child_url"}
-_TENDER_KEYS={"dtr_receipt","sibur_shortlist","soap_scope","arvectum_manual","sionika_combined","dtr_active_export","dtr_shadow_status","geh_shortlist"}
+_TENDER_KEYS={"dtr_receipt","sibur_shortlist","soap_scope","arvectum_manual","sionika_combined","dtr_active_export","dtr_shadow_status","geh_shortlist","dtr_partial_attempt"}
 _CSP="default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
 
