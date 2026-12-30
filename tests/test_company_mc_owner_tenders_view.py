@@ -29,6 +29,17 @@ def manual():
     "official_url":"https://zakupki.gov.ru/epz/order/notice/ea20/view/common-info.html?regNumber="+"1"*19,
     "copy_url":"https://tenderdata.net/notice/"+"1"*19}]}
 class TenderView(unittest.TestCase):
+ def test_rebind_only_exact_new_release_and_same_reader(self):
+    accepted=dtr()
+    self.assertEqual(accepted["release"],"41d24ddf0be6b1636243b013193eb7e5ed05d270")
+    html=render_tender_sections(dtr_receipt=accepted,now=T)
+    self.assertIn("поиск неполон",html)
+    self.assertIn("Подтверждённые автоматические карточки не получены",html)
+    for key,bad in (("release","8e741462943c4e46c7f6fa41e949a89c9dccf737"),("reader_sha256","a"*64)):
+      changed=dict(accepted,**{key:bad})
+      rendered=render_tender_sections(dtr_receipt=changed,now=T)
+      self.assertIn("Источник не подтверждён",rendered)
+      self.assertNotIn("БД DTR прочитана",rendered)
  def test_real_scope_rows_and_unknown_dtr(self):
     s=render_tender_sections(dtr_receipt=dtr(),sibur_shortlist=sibur(),arvectum_manual=manual(),now=T)
     self.assertIn("Автоматическая выдача DTR",s);self.assertIn("автоматическая выдача не подтверждена",s)

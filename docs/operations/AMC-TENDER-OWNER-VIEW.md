@@ -103,3 +103,16 @@ Replay:
 ```sh
 python3.15 -B -m unittest discover -s tests -p 'test_company_mc_tender_daily_digest.py'
 ```
+
+### DTR readback consumer rebind
+
+The producer's separately staged read-only smoke acquired the same typed
+`tender.dtr-owner-readback/1` envelope for the active native backend
+`41d24ddf0be6b1636243b013193eb7e5ed05d270`, with the unchanged reader digest
+`50b7fc8205ec01478b37cc55d664b47ad3d8a897d4c8372ffd92c23213ae6da9`.
+The consumer binds only the new release; prior-release and wrong-reader
+receipts are rejected. The actual staged receipt replay read both profile
+runs with errors and rendered both as incomplete. No automatic market
+card or completeness claim is inferred from backend status. This patch
+requires the coordinated producer/consumer rollout and independent
+acceptance; neither live service nor status input was replaced.

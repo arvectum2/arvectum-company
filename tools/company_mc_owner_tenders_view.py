@@ -6,7 +6,7 @@ import re
 from urllib.parse import urlsplit
 
 MSK=timezone(timedelta(hours=3))
-DTR_RELEASE="8e741462943c4e46c7f6fa41e949a89c9dccf737"
+DTR_RELEASE="41d24ddf0be6b1636243b013193eb7e5ed05d270"
 DTR_READER="50b7fc8205ec01478b37cc55d664b47ad3d8a897d4c8372ffd92c23213ae6da9"
 PROFILES={"arvectum44":("arvectum-it","44-ФЗ"),"arvectum223":("arvectum-it-223","223-ФЗ")}
 _STATES={"PENDING","RUNNING","WAITING_HUMAN","WAITING_READINESS","WAITING_SUBMISSION",
