@@ -63,3 +63,43 @@ The optional browser test uses the existing owner GET handler on an ephemeral
 loopback port with synthetic data and identity. It checks 320, 393 and 1280 px,
 stage navigation and filtering, no horizontal overflow, scoped coverage and
 collapsed details; two synthetic 393 px screenshots are written to scratch.
+
+### Separate read-side daily contract (AC16, not activated)
+
+A deterministic `tools.company_mc_tender_daily_digest.daily_digest` now accepts
+the existing admitted DTR archive/shadow envelopes and, optionally, the existing
+organization-bound `RegistrySnapshot` from the owner service (not partial
+pages or scraped HTML). The trusted caller must already have authorized scope;
+the function itself neither authenticates nor reads a database. The contract
+rejects other organization IDs, duplicate registry identities, future clocks
+and synthetic registry snapshots. Test fixtures exercise the exact
+actual-shaped contract without touching production.
+
+Output `company.mc.tender-daily-preview/1` has a stable Moscow-day
+`daily_slot_id`, changing evidence `revision_sha256`, scoped archive status,
+per-law slice coverage, bounded upcoming deadlines and canonical lifecycle
+counts. Only active records with a true submitted flag and a pending recorded
+outcome count as awaiting results. Owner recommendations, verified analytical
+results, auction dates and new official results remain unknown until A1/A3/A4
+publish approved data contracts; none is inferred. The human-readable preview
+is not a sent notification. No new queue persistence or sender is installed;
+the stable daily key is supplied for the existing sanctioned delivery
+consumer's deduplication, not proof of its implementation.
+
+Read-only deployment audit: the scheduled DTR job is distinct from Sionika's
+commercial-watch and the local Company AMC report pilot. Tender Agent source
+has its existing manager digest `GET /mobile/v1/digest/latest` and a gated
+native APNs event dispatcher. That existing mobile digest selects a latest
+single DTR run; it is not whole-market coverage. No actual active, owner-
+sanctioned corporate daily delivery route or successful delivery receipt was
+established by this audit. Native DTR source may dispatch its own event types;
+do not add a duplicate event sender or subscribe/register a new recipient.
+Actual sender configuration, device/channel approval, deduplication and
+receipt verification remain separate prerequisites. No settings or key access,
+sender calls, credential inspection, subscription, live mutation or schedule
+change were performed.
+
+Replay:
+```sh
+python3.15 -B -m unittest discover -s tests -p 'test_company_mc_tender_daily_digest.py'
+```
