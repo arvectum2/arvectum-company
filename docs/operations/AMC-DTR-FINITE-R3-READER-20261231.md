@@ -51,3 +51,10 @@ private file custody/symlinks/hardlinks, member binding/blob presence,
 unavailability, stale/legacy view, and existing owner rendering.
 Separate independent source review plus exact operational config,
 rollout/rollback stage and live owner GET inspection are required.
+
+F01 correction: validate the producer's civil `closed_through` from
+the intent tick (earlier of UTC/MSK calendar date minus one day).
+The civil closure advances at UTC midnight January 1, while the
+admitted cell scope remains December 29–30 and cutoff January 2 UTC.
+Cross-midnight fixtures include the MSK-only midnight, UTC midnight,
+forged civil dates, unchanged denominator, and cutoff rejection.

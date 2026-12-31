@@ -4,6 +4,7 @@ No collector imports, subprocess, network, database or writes.
 from collections import Counter
 from datetime import datetime,timedelta,timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 import hashlib,os,re,stat
 from tools.company_mc_dtr_active_shortlist import canonical,count,decode,digest,parse_export,require,sha,utc
 START=datetime(2026,12,31,tzinfo=timezone.utc)
@@ -84,9 +85,13 @@ def _coverage(v,now):
     require(v["schema"]=="tender.dtr-soap-owner-latest/1" and v["status"] in ("PASS","NO_WORK")
          and v["plan_sha256"]==PLAN_PIN and v["finite_group_admission_sha256"]==ADMISSION_PIN
          and v["finite_group_source_manifest_sha256"]==SOURCE_PIN and v["predecessor_latest_sha256"]==PREDECESSOR
-         and v["scope"]==SCOPE and v["closed_through"]=="2026-12-30" and v["current_market_complete"] is False)
+         and v["scope"]==SCOPE and v["current_market_complete"] is False)
     t=utc(v["tick_at_utc"],now);o=utc(v["observed_at_utc"],now);p=utc(v["publication_utc"],now)
-    require(START<=t<END and t<=o<=p and count(v["daily_tick_used_utc"])<=48 and v["daily_tick_cap"]==48 and count(v["governor_cap"])<=2)
+    # Exact producer closed_day(tick): when MSK reaches midnight first, the
+    # UTC date still governs; on 1 January the civil closure advances even
+    # though the independently admitted archive scope remains Dec 29–30.
+    closed=(min(t.date(),t.astimezone(ZoneInfo("Europe/Moscow")).date())-timedelta(days=1)).isoformat()
+    require(v["closed_through"]==closed and START<=t<END and t<=o<=p and count(v["daily_tick_used_utc"])<=48 and v["daily_tick_cap"]==48 and count(v["governor_cap"])<=2)
     c=v["coverage"];rows=c["cells"];require(type(rows) is list and len(rows)==16)
     by={}
     for r in rows:

@@ -39,6 +39,23 @@ class Finite(unittest.TestCase):
         for change in cases:
             q=base();change(q)
             with self.subTest(change=change),self.assertRaises(ValueError):f._coverage(q,NOW)
+    def test_closed_day_civil_midnight_and_unchanged_scope(self):
+        for at,closed,allowed in (
+            (datetime(2026,12,31,20,59,tzinfo=timezone.utc),"2026-12-30",True),
+            (datetime(2026,12,31,21,0,tzinfo=timezone.utc),"2026-12-30",True),
+            (datetime(2026,12,31,23,59,tzinfo=timezone.utc),"2026-12-30",True),
+            (datetime(2027,1,1,0,0,tzinfo=timezone.utc),"2026-12-31",True),
+            (datetime(2027,1,1,23,59,tzinfo=timezone.utc),"2026-12-31",True),
+            (datetime(2027,1,2,0,0,tzinfo=timezone.utc),"2027-01-01",False)):
+            v=base();stamp=at.isoformat();v.update(tick_at_utc=stamp,observed_at_utc=stamp,publication_utc=stamp,closed_through=closed)
+            with self.subTest(at=at):
+                if allowed:
+                    self.assertEqual(len(f._coverage(v,at)[3]),16)
+                    self.assertEqual(v["scope"]["last_allowed_day"],"2026-12-30")
+                    forged=copy.deepcopy(v);forged["closed_through"]="2026-12-31" if closed=="2026-12-30" else "2026-12-30"
+                    with self.assertRaises(ValueError):f._coverage(forged,at)
+                else:
+                    with self.assertRaises(ValueError):f._coverage(v,at)
     def test_private_snapshot_and_drift(self):
         with tempfile.TemporaryDirectory() as temp:
             p=Path(temp).resolve();p.chmod(0o700)
