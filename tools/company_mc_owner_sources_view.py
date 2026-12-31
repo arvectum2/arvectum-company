@@ -224,6 +224,72 @@ def _render_metric(v,label):
             '<span class="amc-date">'+html.escape(("Последнее наблюдение: " if "first_at" in v else "")+_stamp(v["at"]))+'</span>')
 
 
+# Owner-facing source review, not a portfolio execution/acceptance traffic light.
+_REVIEW_GROUPS=(
+    ("review","Требуется сверка источника"),
+    ("unknown","Нет свежей сверки"),
+    ("delegated","Сверка в другом контуре"),
+    ("unchanged","Источник без изменений"),
+    ("archive","Исторический контур"),
+    ("awm","AWM — отдельная панель"),
+)
+_REVIEW_SIGNAL={
+    "changed_source_review_required":("review","Сверить новую версию дорожной карты или доски"),
+    "unscoped_repo_activity_review":("review","Проверить, относится ли изменение репозитория к проекту"),
+    "incomplete_source_evidence":("review","Восстановить подтверждение источника"),
+    "existing_os_collector_review_required":("delegated","Открыть результаты коллектора ОС"),
+    "observed_source_unchanged":("unchanged","Новых изменений в отслеживаемом источнике не обнаружено"),
+}
+
+
+def _source_anchor(label):
+    return "amc-project-source-"+hashlib.sha256(label.encode("utf-8")).hexdigest()
+
+
+def _review_index(rows,watch,watch_rows,stale):
+    """Group the exact validated project identities by source-review action only."""
+    groups={key:[] for key,_ in _REVIEW_GROUPS}
+    observed=watch is not None and watch["state"]=="OBSERVED" and not stale
+    if watch is None:
+        freshness="Автоматическая сверка не подключена."
+    elif watch["last_observed_at"] is None:
+        freshness="Последняя сверка не подтверждена."
+    else:
+        at=_stamp(watch["last_observed_at"])
+        freshness=("Свежая сверка источников: "+at+"." if observed else
+                   "Последняя историческая сверка: "+at+". Требуется актуализация.")
+    for r in rows:
+        label=r["label"];sig=watch_rows.get(label)
+        if label=="AWM":
+            group,action="awm","Статусы обслуживания и договоров в отдельной панели AWM"
+        elif observed and sig is not None:
+            group,action=_REVIEW_SIGNAL[sig]
+        elif r["context"]=="HELD_ARCHIVE_NOT_CURRENT_PUBLIC_MAIN":
+            group,action="archive","Сохранённый архив; не считать текущей разработкой"
+        else:
+            group,action="unknown","Получить свежую сверку источника"
+            if stale and sig is not None:
+                from tools.company_mc_owner_project_watch import SIGNALS
+                action+=". Последнее наблюдение: "+SIGNALS[sig]
+        groups[group].append((label,action))
+    _require(sum(map(len,groups.values()))==23,"review identity scope")
+    out=[]
+    for key,title in _REVIEW_GROUPS:
+        items=sorted(groups[key],key=lambda pair:(pair[0].casefold(),pair[0]))
+        if not items:continue
+        body="".join('<li><a href="#'+_source_anchor(label)+'">'+html.escape(label)+'</a><span>'+
+                     html.escape(action)+'</span></li>' for label,action in items)
+        out.append('<details class="amc-review-group amc-review-'+key+'"'+(" open" if key=="review" else "")+
+                   ' data-source-review-group="'+key+'" data-source-review-count="'+str(len(items))+'">'+
+                   '<summary><span>'+html.escape(title)+'</span><strong>'+str(len(items))+'</strong></summary>'+
+                   '<ul>'+body+'</ul></details>')
+    return ('<div id="amc-project-review-index" class="amc-review-index" aria-labelledby="amc-project-review-title">'+
+            '<h2 id="amc-project-review-title">Проекты · что проверить</h2>'+
+            '<p class="amc-note">'+html.escape(freshness)+' Это состояние источников, а не выполнение проектов.</p>'+
+            '<div class="amc-review-groups">'+''.join(out)+'</div>'+
+            '<p class="amc-note">23 проекта, каждый в одной группе. Выберите проект для дат и источников ниже. '+
+            'Готовность, приёмка и разрешение на работу этой сверкой не устанавливаются.</p></div>')
+
 def render_section(p,project_watch=None,now=None):
     """Safe inline candidate for the existing authenticated owner HTML only."""
     _require(type(p) is dict and p["schema"] in {"company.mc.owner-project-sources-view/1","company.mc.owner-project-sources-view/2"}
@@ -275,12 +341,12 @@ def render_section(p,project_watch=None,now=None):
                 signal=("Историческая сверка: " if watch_stale else "")+SIGNALS[watch_rows[label]]
                 cells.append('<span class="'+css+'">'+html.escape(signal)+'</span><span class="amc-date">'+html.escape(_stamp(project_watch["last_observed_at"]))+'</span>')
             else:cells.append('<span class="amc-muted">Сверка не подтверждена.</span>')
-        rows.append("<tr><th scope=\"row\">"+html.escape(label)+"</th>"+"".join("<td>"+x+"</td>" for x in cells)+"</tr>")
-    return '''<section id="amc-project-sources"><details open><summary>AMC · Источники по 23 проектам</summary>
+        rows.append('<tr id="'+_source_anchor(label)+'"><th scope="row">'+html.escape(label)+"</th>"+"".join("<td>"+x+"</td>" for x in cells)+"</tr>")
+    return '<section id="amc-project-sources">'+_review_index(p["rows"],project_watch,watch_rows,watch_stale)+'''<details open><summary>AMC · Источники по 23 проектам</summary>
 <p>Первичная сверка: 9 датированных записей · Локальная проверка: 3 проекта · Отдельные публичные источники: '''+str(counts[2])+''' · Исторические: '''+str(counts[3])+''' · Неканонические пояснения: 5.</p>
 <p class="amc-note">Показаны отметки в досках, не принятые задачи. Слои не складываются; даты относятся к самим наблюдениям. Ни одна запись не подтверждает приёмку или полный охват.</p>
 '''+watch_note+'''<div class="amc-scroll"><table><thead><tr><th scope="col">Проект</th><th scope="col">Первичный источник</th><th scope="col">Локальная проверка</th><th scope="col">Дополнительный источник</th><th scope="col">Контекст</th>'''+watch_head+'''</tr></thead><tbody>'''+''.join(rows)+'''</tbody></table></div>
-</details></section>'''
+<p><a href="#amc-project-review-index">↑ К краткой сводке проектов</a></p></details></section>'''
 
 
 _CSS="""
@@ -297,6 +363,20 @@ _CSS="""
 #amc-project-sources .amc-numbers,#amc-project-sources .amc-date{display:block;margin-top:4px}
 #amc-project-sources .amc-date,#amc-project-sources .amc-note{color:#657484;font-size:13px}
 #amc-project-sources p{margin:.5em 0}
+#amc-project-sources .amc-review-index{margin:0 0 12px;padding:0}
+#amc-project-sources .amc-review-index h2{font-size:1.2rem;margin:.25em 0}
+#amc-project-sources .amc-review-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:8px;align-items:start}
+#amc-project-sources .amc-review-group{min-width:0;border:1px solid #dce3e7;border-radius:10px;padding:8px 10px;background:#f8fafb}
+#amc-project-sources .amc-review-group>summary{font-size:.95rem;line-height:1.35;padding:4px;overflow-wrap:anywhere}
+#amc-project-sources .amc-review-group summary strong{float:right;margin-left:8px}
+#amc-project-sources .amc-review-review{border-left:4px solid #b56827}
+#amc-project-sources .amc-review-unchanged{border-left:4px solid #3a847d}
+#amc-project-sources .amc-review-group ul{margin:.5em 0;padding:0;list-style:none}
+#amc-project-sources .amc-review-group li{padding:.4em 0;border-top:1px solid #dce3e7}
+#amc-project-sources .amc-review-group li a{font-weight:650;text-decoration:underline;overflow-wrap:anywhere}
+#amc-project-sources .amc-review-group li span{display:block;color:#647381;font-size:.83rem;overflow-wrap:anywhere}
+#amc-project-sources tr[id]:target{outline:2px solid #3a847d;outline-offset:-2px}
+
 """
 
 
