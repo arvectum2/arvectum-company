@@ -100,3 +100,66 @@ Evidence is per owning repository. All F0–F6 remain OPEN; source merge, source
 | F4 TA / DP / AMC | **INDEPENDENT SOURCE GO (17:25 UTC update):** TA admitted-ID finite query `6110422476cbd3776465b103b84a79cde3d0d9d9` and authenticated service `5664bf43ac503f887643221014dc3a14da687757`; DP structured-generation page integrity `c5024bfdb224f9b19cb185907b4f112bd1a37617` / tree `05708dc99d1f0cb5206b831a8c23ff1809a39262` (43/43 CP315 normal/-O); AMC corrected query readside `41a387b6c5c973dbe2ee97f1461a0a6ceda8c61a` / tree `d8f330a0dff8179c3c66331568bbe8031da9c4e4`. Actual TA SQL/auth implementation and AMC wire exercised in isolated two-tenant synthetic fixtures: 8/8, no live data. Existing TA013/014, DP001 and AMC003 only; DP document manifest not market coverage. | Integrate exact ordinary source in owning repos; qualify canonical source/identity and tenant ACL with actual admitted evidence, typed query/native role binding, source coverage and official link/status/cursor only where producer supplies them. No corpus-wide or live authority promotion from synthetic fixtures; no fabricated field, duplicate registry/crawler or separate database. Actual coverage, native query, ordinary-chat E2E and product acceptance remain OPEN. |
 
 Continue F3 per eligible lane while F4 is bounded to independently testable source slices; downstream rollout remains gated by the actual producer/consumer contracts. No programme phase, operational acceptance, source authority, provider permissions, grants or business decisions are changed by this dated note.
+
+## 31.12 — F4 owning-source merges verified (18:05 UTC; append-only)
+
+All three owning repository main heads below were independently read from GitHub
+and GitVerse and fetched as exact local Git objects; these are **completed
+source integration**, not native admission. Prior F3/F4 evidence and every
+formal gate (F0–F6), AMC-003 task and native producer acceptance remain unchanged.
+
+| F4 owning source | Completed source evidence | Runtime / remaining gate |
+|---|---|---|
+| Company / AMC | [PR104](https://github.com/arvectum2/arvectum-company/pull/104) main `c2270e44cc0a22a75b9192f19772b3ec7c6924a8`, tree `3acca5179a40a740297c165228a82a54442f0835`; accepted `41a387b6c5c973dbe2ee97f1461a0a6ceda8c61a` is ancestor. Existing optional GET search, typed finite projection and synthetic browser/contract tests only. | AMC V7 remains a separate admitted runtime. No real tenant query or fresh native AMC search proven by this merge; complete T01/T03/T04 upstream contract evidence, T08 independent actual user path and T09 exact paired deployment/rollback. |
+| Tender Agent | [PR830](https://github.com/arvectum2/tender-agent/pull/830) main `38bc719a6e799a64859eb8f9d06f1527cc7e1d9f`, tree `5c975e85ae969fbd23793b6fe9b161cf3a2f3d41`; accepted query `6110422476cbd3776465b103b84a79cde3d0d9d9` and service `5664bf43ac503f887643221014dc3a14da687757` both ancestors. | Existing native TA release is separate; qualify exact native source, runtime/DB-role/tenant binding and rollback. Actual authorized query uses only admitted IDs and finite coverage; absent results do not prove market-wide absence. |
+| Data Platform | [PR156](https://github.com/arvectum2/data-platform/pull/156) main `258ec05f6b67494846082ef804c730d0069c9775`, tree `05708dc99d1f0cb5206b831a8c23ff1809a39262`, exact accepted source tree of `c5024bfdb224f9b19cb185907b4f112bd1a37617`. | Native TA's previously observed DP SDK0.4.1 lacks the SDK0.5 structured export operations. Qualify actual coherent producer + SDK0.5 consumer artifact/ACL and return verified document-generation receipts; no new market-coverage semantics. Existing DP WAL/source-health HOLD remains unresolved and is not repaired or waived by a source merge. |
+
+Next in existing F4 sequence: (1) preserve exact native TA/DP source, release,
+SDK0.5 and DB-role/ACL preimages; qualify the existing manifest/batch API and
+actual tenant-scoped TA read contract, with independent tests and rollback;
+(2) only after exact native admission, bind AMC search to that same authorized
+readside and prove a real tenant-scoped search with Arvectum, Sionika and an
+unauthorized/isolated scope, source receipts, missing/unknown and no private
+registry mutation or provider side effects; (3) independently verify actual
+owner search/ordinary-chat access, readback, prior V7 parity and recoverability.
+Keep DP recovery/WAL HOLD and AWM P0 parallel, without replay or fabricated
+data. Full canonical-source, coverage, live tenant, document/cursor/facet and
+operational F4 evidence still OPEN. Do not infer F4 acceptance from three
+source merges or synthetic tests.
+
+## 31.12 — F4 native preparation checkpoint (18:25 UTC; append-only)
+
+Exact ordinary source candidates (local Git object identities verified, not
+main merge or runtime acceptance):
+
+- TA integration `4e0ed838a221ed22f0c96b3121cd89c775f873e5` / tree
+  `582a1ca11f5166a57d37a6f77b668eeb8275ef78`: incorporates independently
+  reviewed singleton intake R3 `445193a2` and generalized schema133 release
+  binding `4b254469`. Bounded existing canonical lookup/create-once logic
+  preserves source identity, authority, unknowns and immutable historical
+  receipt checks. The actual archived case is not admitted, no real UUID or
+  grant inferred, no DB write; native rebind and genuine read/transaction
+  evidence remain OPEN.
+- AMC admitted-search port `3af1910fc9c57d2033fa303c3c72f556b46346d6` /
+  tree `0067da03f705f94eed0ce42d38799ff73f855691`: inactive canonical
+  read adapter through existing owner-service composition. Actual upstream
+  scope/identity, native tenant ACL and real ordinary owner query remain OPEN.
+- DP legacy-native compatibility R2 `7a7701ecd429bb68d9124e23c19d78931a221a97` /
+  tree `5a7597b33ad90975a7972d1b6a19b9b6be59ce67`: isolated qualification
+  only, actual PostgreSQL compatibility and DP WAL/source-health HOLD remain;
+  cannot infer current DP API/SDK adoption or coverage from source.
+- Separate AMC V8 dated DTR shortlist filtering `6254d5d20b0bb6cc5cb143d42301ab750afe74ad` /
+  tree `fb1e63f14cd46b1f9624a720a9e9309e4e04b8d2`: verified inactive
+  package, owner decision pending. Finite verified historical archive only,
+  not new source acquisition, full market coverage or canonical search.
+  V7 remains the admitted runtime until exact separate activation and readback.
+
+Next: retain all current P0 backup/recovery and WAL holds; finish exact TA/DP
+inactive/native compatibility, source/binding/prewrite and ACL qualification.
+Authorize only the precise reviewed archived source and canonical lookup,
+resolve ambiguity/missing via the separately approved create-once service
+if needed, then bind the actual native AMC port and prove tenant isolation
+plus real owner GET/readback; no guessed ID, no direct SQL or a fabricated
+grant. V8 dated shortlist improvement is an independent owner decision and
+must not substitute for the canonical F4 search. Every F0–F6/AMC-003 formal
+gate remains OPEN; no source-only result authorizes rollout.
