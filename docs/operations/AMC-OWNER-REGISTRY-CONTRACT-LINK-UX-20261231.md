@@ -24,3 +24,10 @@ database or authority change. Existing forms and their approval boundaries
 are unchanged. Registry tasks remain open; a real link requires documentary
 identity or explicit owner attestation, current revisions and separate
 authorized domain action.
+
+Independent review F01 correction: an exact linked draft or archived contract
+does establish the relationship but does not qualify the tender as contracted.
+It now receives a forward link (archive explicitly labeled), a separate
+non-active-signed status and the no-duplicate caution, even when historical
+owner signing notes are absent. Preserve the existing preparation link label
+for an actual handoff draft. Neither lifecycle counts nor form commands change.

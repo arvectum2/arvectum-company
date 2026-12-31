@@ -71,6 +71,33 @@ class OwnerStages(unittest.TestCase):
         self.assertIn('value="REQUEST_AWM_PREPARE"',history)
         self.assertNotIn('value="LINK_DEAL"',h)
 
+    def test_canonical_link_is_not_active_signed_qualification(self):
+        rows=(card("won-draft",outcome="WON",submitted=True,reported_contract_state="SIGNED",
+                   handoff_contract_id="draft",awm_preparation_allowed=True),
+              card("won-archive",outcome="WON",submitted=True,reported_contract_state="EXECUTION"),
+              card("won-no-history-draft",outcome="WON",submitted=True),
+              card("won-live",outcome="WON",submitted=True))
+        cs=(contract("draft","won-draft",signed_state="DRAFT"),
+            contract("arch","won-archive",signed_state="SIGNED",archived=True),
+            contract("draft2","won-no-history-draft",signed_state="DRAFT"),
+            contract("active","won-live",signed_state="SIGNED"))
+        snap=R.RegistrySnapshot("Synthetic",rows,cs,True)
+        h=R.render_registry(snap,b"x"*32,T,query=R.parse_registry_query("stage=won"))
+        def article(key):return h.split('id="'+key+'"',1)[1].split("</article>",1)[0]
+        for rid,cid in (("won-draft","draft"),("won-archive","arch"),("won-no-history-draft","draft2")):
+            with self.subTest(rid=rid):
+                a=article("tender-"+rid)
+                self.assertIn("Договор связан; действующий подписанный договор не подтверждён",a)
+                self.assertNotIn("Связь с договором не подтверждена.",a)
+                self.assertNotIn("проверить, нужен ли договор",a)
+                self.assertEqual(a.count('href="#contract-'+cid+'"'),1)
+                self.assertIn('/registry#tender-'+rid,article("contract-"+cid))
+        self.assertIn("(архив)",article("tender-won-archive"))
+        self.assertIn('value="REQUEST_AWM_PREPARE"',article("tender-won-draft"))
+        self.assertNotIn('id="tender-won-live"',h)
+        self.assertEqual([R.tender_stage(r,R._signed_contracts(cs)) for r in rows],["won","won","won","contracted"])
+        self.assertIn("Выигранные · 3",h);self.assertIn("Заключённые контракты · 1",h)
+
     def test_conflict_is_annotation_not_overwrite(self):
         rows=(card("x",submitted_date="2026-12-16",decision="GO"),)
         h=R.render_registry(R.RegistrySnapshot("Synthetic",rows,(),True),b"x"*32,T)

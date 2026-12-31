@@ -455,6 +455,10 @@ def render_registry(snapshot,secret,now,*,query=None,analysis_enabled=False,muta
     need(type(snapshot) is RegistrySnapshot and type(snapshot.synthetic) is bool and len(snapshot.tenders)<=1000 and len(snapshot.contracts)<=1000)
     contract_ids={r.contract_id for r in snapshot.contracts if type(r) is ContractCard}
     tender_ids={r.deal_id for r in snapshot.tenders if type(r) is TenderCard}
+    linked_contracts={}
+    for c in snapshot.contracts:
+        if type(c) is ContractCard and c.linked_deal_id:
+            linked_contracts.setdefault(c.linked_deal_id,[]).append(c)
     signed_contracts=_signed_contracts(snapshot.contracts)
     signed_deals=frozenset(signed_contracts)
     def form(entity,action,record_id,rev,body,button):
@@ -551,9 +555,13 @@ def render_registry(snapshot,secret,now,*,query=None,analysis_enabled=False,muta
         stage=tender_stage(r,signed_deals)
         if stage!="archived" and _tender_reconciliation(r,signed_deals):
             out.append('<p class="registry-followup"><strong>Сверить запись:</strong> отметки подачи, решения, результата или договора требуют проверки. Статусы не изменены.</p>')
-        if stage=="won" and r.reported_contract_state in ("SIGNED","EXECUTION"):
-            # A historical attestation and a canonical signed-contract link
-            # are distinct. Do not prompt the owner to duplicate a contract.
+        linked=linked_contracts.get(r.deal_id,())
+        if stage=="won" and linked:
+            # A canonical link is real even if the linked card is a draft or
+            # archived. Keep separate the active-signed qualification.
+            out.append('<p class="registry-followup"><strong>Договор связан; действующий подписанный договор не подтверждён.</strong> Сверьте этап существующего договора; не создавайте повторный договор.</p>')
+        elif stage=="won" and r.reported_contract_state in ("SIGNED","EXECUTION"):
+            # A historical attestation alone is not a canonical relationship.
             out.append('<p class="registry-followup"><strong>Связь с договором не подтверждена.</strong> В закупке есть историческая отметка о подписании или исполнении договора. Сначала <a href="#contracts">сверьте существующие договоры</a>; не создавайте повторный договор.</p>')
         else:
             out.append('<p class="registry-next"><strong>Дальше:</strong> '+esc(_NEXT[stage])+'</p>')
@@ -565,10 +573,17 @@ def render_registry(snapshot,secret,now,*,query=None,analysis_enabled=False,muta
                 try:u=safe_url(url)
                 except (FormError,ValueError):u=None
                 if u:out.append('<p><a rel="noopener noreferrer" href="'+esc(u)+'">'+esc(label)+'</a></p>')
-        if r.handoff_contract_id in contract_ids:out.append('<p><a href="#contract-'+esc(r.handoff_contract_id)+'">Открыть подготовку договора</a></p>')
-        for cid in signed_contracts.get(r.deal_id,()):
-            if cid!=r.handoff_contract_id:
-                out.append('<p><a href="#contract-'+esc(cid)+'">Открыть связанный договор</a></p>')
+        linked_ids={c.contract_id for c in linked}
+        if r.handoff_contract_id in contract_ids and r.handoff_contract_id not in linked_ids:
+            out.append('<p><a href="#contract-'+esc(r.handoff_contract_id)+'">Открыть подготовку договора</a></p>')
+        for c in linked:
+            label="Открыть связанный договор"
+            if c.archived or c.archive_date or c.phase=="ARCHIVED":label+=" (архив)"
+            elif c.contract_id==r.handoff_contract_id and c.signed_state=="DRAFT":
+                label="Открыть подготовку договора"
+            elif c.contract_id not in signed_contracts.get(r.deal_id,()):
+                label+=" ("+SIGNED_TEXT.get(c.signed_state,"Подписание неизвестно").lower()+")"
+            out.append('<p><a href="#contract-'+esc(c.contract_id)+'">'+esc(label)+'</a></p>')
         if r.native_lot_confirmed:
             need(bool(r.native_authority_id and r.native_namespace and r.native_id))
             out.append('<p>Подтверждённая идентичность: '+esc(r.native_authority_id)+' / '+esc(r.native_namespace)+
