@@ -14,6 +14,7 @@ from tools.company_mc_owner_tender_approval_ipc import UnixTenderApprovalPort
 from tools.company_mc_owner_tender_batch_service import OwnerBatchApprovalService
 from tools.company_mc_owner_tender_batch_review import WonReviewScope
 from tools.company_mc_owner_server import config_from,handler_for,_unique,_bad
+from tools.company_mc_admitted_search_port import CatalogChannelBinding,AdmittedSearchPort
 
 
 def admitted_won_scope(registration, scope_artifact):
@@ -37,7 +38,8 @@ def admitted_won_scope(registration, scope_artifact):
         need(False)
 
 
-def compose_admitted_handler(config_directory, registration, *, registry, analysis, approval, batch, won_scope_artifact):
+def compose_admitted_handler(config_directory, registration, *, registry, analysis, approval, batch, won_scope_artifact,
+                             procurement_search_transport=None, procurement_search_binding_artifact=None):
     """Only called by an already admitted native startup; no default ports."""
     need(type(registration) is CurrentRegistration and registration.verify() is True)
     directory=Path(config_directory)
@@ -60,8 +62,27 @@ def compose_admitted_handler(config_directory, registration, *, registry, analys
     # The scope artifact binds the packet digest AND each ordered pair. A
     # caller-supplied scope with only the same packet hash is insufficient.
     need(won_scope_artifact!=path and batch.won_scope==admitted_won_scope(registration,won_scope_artifact))
+    # Optional catalog channel: a distinct, exactly admitted identity/scope
+    # mapping. Neither owner login nor an ordinary registry binding grants TA
+    # SaaS/source access. Native admission provides the transport, never CLI.
+    search=None
+    need((procurement_search_transport is None)==(procurement_search_binding_artifact is None))
+    if procurement_search_transport is not None:
+        artifact=procurement_search_binding_artifact
+        need(isinstance(artifact,Path) and artifact in pins and artifact not in (path,won_scope_artifact)
+             and callable(procurement_search_transport))
+        raw=exact_private(artifact,pins[artifact],registration.approved.uid)
+        need(0<len(raw)<=1024*1024)
+        try:
+            value=json.loads(raw.decode('utf-8'),object_pairs_hook=_unique,parse_constant=_bad)
+            channel=CatalogChannelBinding.from_admitted_mapping(value)
+        except (ValueError,TypeError,UnicodeError,RecursionError):
+            need(False)
+        need(channel.owner==registry.binding)
+        search=AdmittedSearchPort(channel,procurement_search_transport,registration.verify)
     # No replacement of native review/approval records or authorization. The
     # existing handler still enforces exact owner, Origin, nonce and bindings.
     need(registration.verify() is True)
     return handler_for(config,registry_service=registry,analysis_service=analysis,
-                       tender_approval_service=approval,tender_batch_approval_service=batch)
+                       tender_approval_service=approval,tender_batch_approval_service=batch,
+                       procurement_search_service=search)
