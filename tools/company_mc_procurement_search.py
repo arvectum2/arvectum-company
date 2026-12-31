@@ -13,7 +13,7 @@ from tools.company_mc_owner_registry_bridge import OwnerBinding
 PATH = "/procurement-search"
 MSK = ZoneInfo("Europe/Moscow")
 LAWS = {"44fz":"44-ФЗ","223fz":"223-ФЗ","commercial":"Коммерческие","UNKNOWN":"Не установлен"}
-GROUPS = {"laws":"Закон","purchase_methods":"Способ закупки","regions":"Регион из источника"}
+GROUPS = {"laws":"Закон","purchase_methods":"Способ закупки","regions":"Регион из сохранённых сведений"}
 TEXT = {"text":"Название или номер закупки","buyer":"Заказчик","buyer_inn":"ИНН заказчика","source":"Источник"}
 UNKNOWN = {"law":"Закон","purchase_method":"Способ","region":"Регион","buyer":"Заказчик",
            "buyer_inn":"ИНН","price":"НМЦ","currency":"Валюта","deadline":"Срок"}
@@ -54,6 +54,8 @@ class SearchCatalog:
     laws:tuple[str,...]=()
     purchase_methods:tuple[str,...]=()
     regions:tuple[str,...]=()
+    sources:tuple[str,...]=()
+    currencies:tuple[str,...]=()
 
     def __post_init__(self):
         for key in GROUPS:
@@ -61,6 +63,12 @@ class SearchCatalog:
             need(type(a) is tuple and len(a)<=100 and all(txt(v,180,True)==v for v in a))
             need(len({v.casefold() for v in a})==len(a))
         need(set(self.laws)<=set(LAWS))
+        # Suggestions for existing single-value filters, not new authority.
+        for values in (self.sources,self.currencies):
+            need(type(values) is tuple and len(values)<=5000
+                 and all(txt(v,256,True)==v for v in values))
+            need(len({v.casefold() for v in values})==len(values))
+        need(all(re.fullmatch("[A-Z]{3}",v) for v in self.currencies))
 
 @dataclass(frozen=True)
 class CatalogQuery:
@@ -278,6 +286,23 @@ def esc(v):return escape(str(v),quote=True)
 def field(name,label,value="",kind="text",extra=""):
     return f'<label>{esc(label)}<input name="{name}" type="{kind}" value="{esc(value or "")}" {extra}></label>'
 
+def suggested_field(name,caption,value,options,matched):
+    """Suggest admitted native values without changing the typed text filter."""
+    datalist=name+"-choices"
+    # The parser canonicalizes whitespace; omit labels that cannot round trip.
+    choices=tuple(v for v in options if " ".join(v.split())==v)
+    labels={v.casefold():n for v,n in matched.items()}
+    inner=[]
+    for v in choices[:100]:
+        n=labels.get(v.casefold())
+        label=f"{v} (совпадений сейчас: {n})" if n is not None else v
+        inner.append(f'<option value="{esc(v)}" label="{esc(label)}"></option>')
+    hint=('<p class="muted">Показаны первые 100 вариантов; можно ввести точное значение.</p>'
+          if len(choices)>100 else "")
+    if not choices:hint='<p class="muted">Нет подтверждённых вариантов для подсказки.</p>'
+    extra=f'list="{datalist}"'+(' maxlength="3"' if name=="currency" else "")
+    return field(name,caption,value,extra=extra)+f'<datalist id="{datalist}">'+''.join(inner)+'</datalist>'+hint
+
 def _chosen(q):
     first=replace(q,offset=0);chips=[]
     def chip(label,v):
@@ -326,8 +351,10 @@ def render_page(page,q,catalog,*,registry_enabled=False):
     if page.has_more and q.offset+q.limit<=5000:pager+='<a class="button" href="'+esc(href(replace(q,offset=q.offset+q.limit)))+'">Следующая страница</a>'
     if q.offset:pager+=' <a href="'+esc(href(replace(q,offset=max(0,q.offset-q.limit))))+'">Предыдущая страница</a>'
     if page.has_more and q.offset+q.limit>5000:pager+=' <p class="muted">Уточните фильтры: достигнут предел пагинации.</p>'
-    text_fields=''.join(field(k,v,getattr(q,k)) for k,v in TEXT.items())
+    text_fields=''.join(field(k,v,getattr(q,k)) for k,v in TEXT.items() if k!="source")
+    text_fields+=suggested_field("source",TEXT["source"]+" (точное значение)",q.source,catalog.sources,page.facets["source"])
+    currency_field=suggested_field("currency","Валюта (код, например RUB)",q.currency,catalog.currencies,page.facets["currency"])
     time_fields=''.join(field(k,label,getattr(q,k).astimezone(MSK).date() if getattr(q,k) is not None else "", "date") for k,label in (("deadline_from","Срок подачи от (МСК)"),("deadline_to","Срок подачи до (МСК)")))
     unknowns='<fieldset><legend>Искать записи с неизвестным полем</legend><div class="options">'+''.join(f'<label><input type="checkbox" name="unknown_fields" value="{k}"'+(' checked' if k in q.unknown_fields else '')+'>'+esc(v)+f' ({page.unknown_counts[k]})</label>' for k,v in UNKNOWN.items())+'</div></fieldset>'
     nav='<nav aria-label="Закупки"><a href="/">AMC</a><strong aria-current="page">Поиск закупок</strong>'+('<a href="/registry">Мои закупки</a>' if registry_enabled else '')+'</nav>'
-    return '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Поиск закупок · AMC</title>'+STYLE+'<main>'+nav+'<h1>Поиск закупок</h1><p>Область доступа: '+esc(page.binding.label)+' · Поиск не запускает сбор и не создаёт карточки участия.</p><p class="scope">'+esc(evidence)+'</p>'+_chosen(q)+'<div class="grid"><aside class="filters"><h2>Фильтры</h2><form method="get" action="'+PATH+'">'+text_fields+''.join(facet(k) for k in GROUPS)+field("currency","Валюта (код, например RUB)",q.currency,extra='maxlength="3"')+field("price_from","НМЦ от",scalar_money(q.price_from))+field("price_to","НМЦ до",scalar_money(q.price_to))+time_fields+'<label>Статус<input disabled value="Фильтр пока недоступен"></label>'+unknowns+'<button type="submit">Найти</button> <a href="'+PATH+'">Сбросить</a></form><p class="muted">Внутри группы — любое выбранное значение, между группами — все условия. Числа у фильтров относятся к текущим совпадениям, не ко всему рынку. Неизвестное — отдельный фильтр; цена сравнивается только в выбранной валюте.</p></aside><section class="results"><h2>Результаты поиска</h2><p>Совпадений среди прочитанных допущенных записей: '+str(page.matched_count)+'.</p><p class="muted">Сохранённые значения: актуальность извещения не подтверждена. Страницы могут изменяться при обновлении базы.</p>'+results+'<nav aria-label="Страницы">'+pager+'</nav></section></div></main></html>'
+    return '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Поиск закупок · AMC</title>'+STYLE+'<main>'+nav+'<h1>Поиск закупок</h1><p>Область доступа: '+esc(page.binding.label)+' · Поиск не запускает сбор и не создаёт карточки участия.</p><p class="scope">'+esc(evidence)+'</p>'+_chosen(q)+'<div class="grid"><aside class="filters"><h2>Фильтры</h2><form method="get" action="'+PATH+'">'+text_fields+''.join(facet(k) for k in GROUPS)+currency_field+field("price_from","НМЦ от",scalar_money(q.price_from))+field("price_to","НМЦ до",scalar_money(q.price_to))+time_fields+'<label>Статус<input disabled value="Фильтр пока недоступен"></label>'+unknowns+'<button type="submit">Найти</button> <a href="'+PATH+'">Сбросить</a></form><p class="muted">Внутри группы — любое выбранное значение, между группами — все условия. Числа у фильтров относятся к текущим совпадениям, не ко всему рынку. Неизвестное — отдельный фильтр; цена сравнивается только в выбранной валюте. Тип региона (заказчик или место поставки) не подтверждён.</p></aside><section class="results"><h2>Результаты поиска</h2><p>Совпадений среди прочитанных допущенных записей: '+str(page.matched_count)+'.</p><p class="muted">Сохранённые значения: актуальность извещения не подтверждена. Страницы могут изменяться при обновлении базы.</p>'+results+'<nav aria-label="Страницы">'+pager+'</nav></section></div></main></html>'

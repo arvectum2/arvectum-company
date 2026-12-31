@@ -69,10 +69,13 @@ try {
     await wait('location.pathname==="/procurement-search"&&document.querySelectorAll("tbody tr").length===1');
     assert.ok(await ev('document.documentElement.scrollWidth===innerWidth'));
     assert.ok(await ev('document.body.textContent.includes("Охват рынка неизвестен")'));
-    await ev('document.querySelector("input[name=text]").value="Сайт";document.querySelector("input[name=laws]").checked=true;document.querySelector("form").requestSubmit();true');
+    assert.ok(await ev('document.querySelector("datalist#source-choices option[value=fixture]")!==null'));
+    assert.ok(await ev('document.querySelector("datalist#currency-choices option[value=RUB]")!==null'));
+    await ev('document.querySelector("input[name=text]").value="Сайт";document.querySelector("input[name=laws]").checked=true;document.querySelector("input[name=source]").value="fixture";document.querySelector("input[name=currency]").value="RUB";document.querySelector("form").requestSubmit();true');
     await wait('location.search.includes("laws=44fz")&&document.querySelector("input[name=laws]").checked');
     assert.ok(await ev('document.documentElement.scrollWidth===innerWidth'));
-    assert.ok(await ev('document.querySelectorAll(".chip").length===2'));
+    assert.ok(await ev('document.querySelectorAll(".chip").length===4'));
+    assert.ok(await ev('new URL(location.href).searchParams.get("source")==="fixture"&&new URL(location.href).searchParams.get("currency")==="RUB"'));
     if(width===393||width===1440){
       const {data}=await send('Page.captureScreenshot',{format:"png",fromSurface:true});
       await writeFile(join(out,"search-"+width+".png"),Buffer.from(data,'base64'),{mode:0o600,flag:'wx'});

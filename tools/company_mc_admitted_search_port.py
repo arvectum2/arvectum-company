@@ -98,4 +98,6 @@ class AdmittedSearchPort:
         page = self.search(CatalogQuery())
         return SearchCatalog(laws=tuple(sorted(page.facets["law"])),
                              purchase_methods=tuple(sorted(page.facets["purchase_method"])),
-                             regions=tuple(sorted(page.facets["region"])))
+                             regions=tuple(sorted(page.facets["region"])),
+                             sources=tuple(sorted(page.facets["source"])),
+                             currencies=tuple(sorted(page.facets["currency"])))

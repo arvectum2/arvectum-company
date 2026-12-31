@@ -108,3 +108,38 @@ metadata job unchanged, recoverable prior V7 retained. Private receipt
 `50488e03…`. This is not a native admitted-catalog channel or market
 coverage result. The admitted port remains inactive, with F4 and AMC-003
 gates OPEN. No new provider/DB/TA/DP action.
+
+### 01.01.2027 — admitted source/currency choices (source-only follow-on)
+
+The existing V8 production dated table remains unchanged. The optional
+canonical owner search already has law, purchase method, region, unknown
+fields, price/date and exact source/currency query filters. This increment
+makes the latter two discoverable: the same unfiltered **admitted** typed
+TA response supplies source and currency suggestions, and any shown counts
+refer only to the current matched admitted result. No added query/wire
+fields, provider operations, registry, authority, stored filter or data
+copies. Scriptless GET remains; suggestions are bounded to 100 displayed
+values with an explicit note, and direct exact entry remains possible.
+Non-round-trippable whitespace labels are not presented as choices. The
+region filter is explicitly a stored source value; the producer does not
+yet establish whether it means buyer or delivery location. Legal status and
+currency of the source evidence remain unconfirmed; no official link or
+live-market inference.
+
+Mac mini CPython 3.15.3 targeted existing owner HTTP, admitted transport,
+and dated filter regression 28/28 normal and 28/28 optimized; the added
+HTTP checks cover exact existing query payload, suggestions escaped and
+bounded, no register calls. Existing isolated Chrome loopback fixture
+submits source and currency with existing law/text filters on 320, 393,
+768, 1440 widths: 4 active chips, exact URL source/currency, no horizontal
+overflow; result PASS, screenshot SHA256
+`0efc0fb25cc0855eed11cb67497393e97909102825a53a3115d4f78353a74dfb`
+(393), `6e6e4726a1b3cbf733f1f60ca4ab21a854c76f4ab6a6799a84671887530921d3`
+(1440). ARC receipt c1f1d34a. Evidence is synthetic, not actual source
+coverage. Separate TA passive archive observations (1112 notice editions,
+1097 distinct numbers in 4/16 verified cells) are NOT admitted into this
+projection and are not displayed as a current market. No changes to
+production, catalog transport authorization, source status, database or
+task closure. AMC-003 T01–T09 / F4 remain OPEN as applicable. Preset CRUD,
+actual tenant/authority, source links, stable cursor and complete market
+coverage still require their upstream contracts and independent acceptance.
