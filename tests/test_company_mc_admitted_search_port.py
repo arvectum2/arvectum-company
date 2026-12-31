@@ -45,7 +45,7 @@ class Cases(unittest.TestCase):
         self.port = AdmittedSearchPort(CHANNEL, self.transport, verify)
 
     def test_same_finite_source_options_and_query(self):
-        self.assertEqual(self.port.catalog(), s.SearchCatalog(("44fz",), ("Аукцион",), ("Регион А",)))
+        self.assertEqual(self.port.catalog(), s.SearchCatalog(("44fz",), ("Аукцион",), ("Регион А",), ("fixture",), ("RUB",)))
         q = s.CatalogQuery(text="needle")
         self.assertEqual(self.port.search(q), page(q, missing=0))
         self.assertEqual(len(self.verifications), 4)

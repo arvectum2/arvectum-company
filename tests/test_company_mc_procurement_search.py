@@ -14,7 +14,7 @@ from tests.test_company_mc_owner_registry import FixtureService
 LOGIN="owner@fixture.invalid"; HOST="owner.fixture.ts.net:9446"
 CFG={"host":HOST,"owner_login_sha256":hashlib.sha256(LOGIN.encode()).hexdigest()}
 BIND=OwnerBinding("arvectum","fixture-actor",CFG["owner_login_sha256"],"Арвектум (fixture)")
-CAT=s.SearchCatalog(("44fz","223fz","commercial","UNKNOWN"),("Аукцион","Котировки"),("Регион А","Регион Б"))
+CAT=s.SearchCatalog(("44fz","223fz","commercial","UNKNOWN"),("Аукцион","Котировки"),("Регион А","Регион Б"),("fixture","other"),("EUR","RUB"))
 ROW=s.CatalogRow("00000000-0000-0000-0000-000000000001","fixture","n-1","fixture-1","Сайт <script>x</script>","44fz",
                  "Аукцион","Регион А","Заказчик А","1234567890",Decimal("36000.25"),"RUB",
                  datetime(2027,1,1,0,0,tzinfo=timezone.utc),())
@@ -81,6 +81,41 @@ class Cases(unittest.TestCase):
         self.assertIn("script-src 'none'",headers["Content-Security-Policy"])
         self.assertEqual(s.parse_query(urlencode(s.params(q)),CAT),q)
         self.assertEqual(self.registry.calls,[])
+    def test_source_currency_suggestions_and_exact_selection(self):
+        code,_,body=self.req(s.PATH+"?source=fixture&currency=RUB")
+        self.assertEqual(code,200)
+        self.assertIn('name="source" type="text" value="fixture" list="source-choices"',body)
+        self.assertIn('name="currency" type="text" value="RUB" list="currency-choices"',body)
+        self.assertIn('<option value="fixture" label="fixture (совпадений сейчас: 1)">',body)
+        self.assertIn('<option value="other" label="other">',body)
+        self.assertIn('<option value="RUB" label="RUB (совпадений сейчас: 1)">',body)
+        self.assertIn('<option value="EUR" label="EUR">',body)
+        self.assertIn("Тип региона (заказчик или место поставки) не подтверждён",body)
+        self.assertIn("Статус не подтверждён",body)
+        self.assertEqual(self.port.calls[0].source,"fixture")
+        self.assertEqual(self.port.calls[0].currency,"RUB")
+        self.assertNotIn("sources",s.query_payload(self.port.calls[0]))
+        self.assertNotIn("currencies",s.query_payload(self.port.calls[0]))
+        self.assertEqual(self.registry.calls,[])
+
+    def test_suggestions_escape_native_values_and_are_bounded(self):
+        dangerous='X"><script>alert(1)</script>'
+        catalog=s.SearchCatalog(sources=(dangerous,"bad  spacing","fixture"),currencies=("RUB",))
+        self.port.catalog=lambda:catalog
+        status,_,body=self.req()
+        self.assertEqual(status,200)
+        self.assertIn('X&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;',body)
+        self.assertNotIn("<script>alert(1)</script>",body)
+        self.assertNotIn("bad  spacing",body)
+        self.port.catalog=lambda:s.SearchCatalog(sources=tuple(f"s{i:03}" for i in range(101)))
+        status,_,body=self.req()
+        self.assertEqual(status,200)
+        self.assertIn("Показаны первые 100 вариантов",body)
+        self.assertNotIn('<option value="s100"',body)
+        for sources,currencies in ((("a","A"),()),((),("rub",)),((),("RUB","RUB"))):
+            with self.assertRaises(ValueError):
+                s.SearchCatalog(sources=sources,currencies=currencies)
+
     def test_reject_invalid_query_without_search(self):
         for raw in ("org=sionika","status=OPEN","text=a&text=b","laws=44fz&laws=44fz","laws=bad",
                     "price_from=10","currency=RUB&price_from=20&price_to=10","deadline_from=2027-02-30",
