@@ -116,6 +116,55 @@ class Cases(unittest.TestCase):
             p=page(q);p.facets["law"]["44fz"]=2;return p
         self.port.result=malformed
         self.assertEqual(self.req()[0],503)
+    def test_contradictory_producer_visible_page_fails_http503(self):
+        def wrong_law(q):
+            p=page(q);p.facets["law"]={"223fz":1};return p
+        def wrong_buyer(q):
+            p=page(q);p.unknown_counts["buyer"]=1;return p
+        def wrong_native_label(q):
+            p=page(q);p.facets["purchase_method"]={"аукцион":1};return p
+        def duplicate_fold(q):
+            p=page(q);p.facets["region"]={"Регион А":1,"регион а":0};return p
+        def wrong_representative(q):
+            p=page(q);p.facets["region"]={"РЕГИОН А":1};return p
+        for result in (wrong_law,wrong_buyer,wrong_native_label,duplicate_fold,wrong_representative):
+            with self.subTest(result=result.__name__):
+                self.port.result=result
+                self.assertEqual(self.req()[0],503)
+    def test_partial_page_counts_require_only_visible_witness(self):
+        rows=tuple(replace(ROW,id=f"00000000-0000-0000-0000-{i:012d}") for i in range(1,51))
+        def partial(q):
+            f=facets(rows+(ROW,))
+            # One unseen row may use a lexically smaller display alias, or
+            # supply UNKNOWN buyer; neither can be inferred from current page.
+            f["region"]={"РЕГИОН А":51}
+            counts={k:int(k=="buyer") for k in s.UNKNOWN}
+            return s.CatalogPage(BIND,q,rows,52,51,1,51,"PARTIAL_ADMITTED_PROJECTION","UNKNOWN",
+                counts,f,q.offset,q.limit,True)
+        self.port.result=partial
+        self.assertEqual(self.req()[0],200)
+        def impossible_buyer(q):
+            p=partial(q);p.unknown_counts["buyer"]=2;return p
+        def impossible_label(q):
+            p=partial(q);p.facets["law"]={"44fz":49,"223fz":2};return p
+        def split_fold(q):
+            p=partial(q);p.facets["region"]={"РЕГИОН А":50,"Регион А":1};return p
+        for result in (impossible_buyer,impossible_label,split_fold):
+            with self.subTest(result=result.__name__):
+                self.port.result=result
+                self.assertEqual(self.req()[0],503)
+    def test_complete_page_native_casefold_representative(self):
+        r=replace(ROW,id="00000000-0000-0000-0000-000000000002",region="РЕГИОН А")
+        def complete(q):
+            f=facets((ROW,r));f["region"]={"РЕГИОН А":2}
+            return s.CatalogPage(BIND,q,(ROW,r),2,2,0,2,"FINITE_ADMITTED_PROJECTION","UNKNOWN",
+                {k:0 for k in s.UNKNOWN},f,q.offset,q.limit,False)
+        self.port.result=complete
+        self.assertEqual(self.req()[0],200)
+        def wrong(q):
+            p=complete(q);p.facets["region"]={"Регион А":2};return p
+        self.port.result=wrong
+        self.assertEqual(self.req()[0],503)
     def test_page_invariants(self):
         q=s.CatalogQuery()
         with self.assertRaises(ValueError):replace(page(q),market_coverage="COMPLETE")

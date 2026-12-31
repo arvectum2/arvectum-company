@@ -198,13 +198,36 @@ class CatalogPage:
         need(type(self.unknown_counts) is dict and set(self.unknown_counts)==set(UNKNOWN))
         need(type(self.facets) is dict and set(self.facets)=={"law","purchase_method","region","source","currency"})
         for count in self.unknown_counts.values():need(type(count) is int and 0<=count<=self.matched_count)
+        unseen=self.matched_count-len(self.rows)
+        for name,count in self.unknown_counts.items():
+            visible_unknown=sum(name in row.unknown_fields for row in self.rows)
+            need(visible_unknown<=count<=visible_unknown+unseen)
         for name,values in self.facets.items():
             need(type(values) is dict and len(values)<=5000)
+            folded={}
             for label,count in values.items():
-                need(txt(label,512,True)==label and type(count) is int and 0<=count<=self.matched_count)
+                need(txt(label,512,True)==label and type(count) is int and 0<count<=self.matched_count)
+                if name=="law":need(label in LAWS and label!="UNKNOWN")
+                if name=="currency":need(re.fullmatch("[A-Z]{3}",label) is not None)
+                # TA groups exact labels by casefold, choosing the lexical minimum.
+                # Do not re-normalize native labels or recompute domain matches.
+                key=label.casefold()
+                need(key not in folded)
+                folded[key]=(label,count)
             need(sum(values.values())+self.unknown_counts.get(name,0)==self.matched_count)
-        for name,count in self.unknown_counts.items():
-            need(count>=sum(name in row.unknown_fields for row in self.rows))
+            visible={}
+            for row in self.rows:
+                label=getattr(row,name)
+                if label is None or name=="law" and label=="UNKNOWN":continue
+                key=label.casefold()
+                prior,n=visible.get(key,(label,0))
+                visible[key]=(min(prior,label),n+1)
+            for key,(label,count) in visible.items():
+                need(key in folded)
+                representative,total=folded[key]
+                need(count<=total and representative<=label)
+                if total==count:need(representative==label)
+            # With no unseen rows this also verifies every label and count exactly.
 
 class SearchPort(Protocol):
     binding:OwnerBinding
