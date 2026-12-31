@@ -249,3 +249,15 @@ Owner-approved planning scope: MC-T010–MC-T021 (all OPEN) in [existing Mission
 ## 31.12.2026 — F3/F4 source checkpoint (OPEN)
 
 The [existing Spec004 gate map](../../specs/004-ecosystem-execution-sequence/tasks.md#3112--f3f4-source-checkpoint-1710-utc-append-only) records exact Company/AMC and Infra source main merges, TA protected PR and corrective test evidence, AWM/ARC native holds and bounded F4 TA/DP/AMC source work. All programme gates remain OPEN; native product roadmaps, AWM P0 obligations and separate deployment/data/authority approvals remain authoritative. No new task ledger or operational promotion.
+
+## 31.12.2026 — F4 owning-source merges verified (OPEN)
+
+The [existing Spec004 checkpoint](../../specs/004-ecosystem-execution-sequence/tasks.md#3112--f4-owning-source-merges-verified-1805-utc-append-only) records completed **source integration only** in Company PR104 (`c2270e44`), Tender Agent PR830 (`38bc719a`) and Data Platform PR156 (`258ec05f`), exact GitHub/GitVerse main parity. Next: native TA/DP SDK0.5 and exact tenant-scoped read contract qualification, then real AMC owner search and independent native acceptance; prior V7 remains separate and DP WAL/source-health HOLD remains unresolved. All F4/runtime/native tasks stay OPEN; finite admitted scope is not market coverage, and no production, provider or data authority is granted here.
+
+## 31.12.2026 — F4 native preparation checkpoint (OPEN)
+
+[Spec004 checkpoint](../../specs/004-ecosystem-execution-sequence/tasks.md#3112--f4-native-preparation-checkpoint-1825-utc-append-only): TA canonical singleton/rebind integration `4e0ed838`, AMC inactive admitted query port `3af1910`, DP native compatibility R2 `7a7701e` with PostgreSQL/WAL HOLD; separately verified inactive AMC V8 dated shortlist `6254d5d` awaits owner decision. No production or formal closure. Next exact native compatibility, authorized canonical source/tenant identity and actual owner search; source-only or historical finite coverage cannot stand in for live market evidence.
+
+## 31.12.2026 — AMC V8 dated shortlist live (F4 OPEN)
+
+[Actual V8 checkpoint](../../specs/004-ecosystem-execution-sequence/tasks.md#3112--amc-v8-dated-shortlist-actual-acceptance-2030-utc-append-only): owner-approved dated table filtering live, independent GO, 3/3 known rows and a 1/3 combined filter match; prior V7 recoverable and existing registry/navigation retained. No source acquisition or full-market claim. Continue exact TA/DP native compatibility, canonical source/tenant authority and actual admitted AMC query; F4/AMC-003 remain OPEN, DP WAL HOLD unchanged.

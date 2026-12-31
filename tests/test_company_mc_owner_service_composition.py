@@ -53,6 +53,35 @@ class CanonicalComposition(unittest.TestCase):
                 code,body=req('/');self.assertEqual(code,200);self.assertIn(b'amc-project-review-index',body)
                 self.assertEqual(req('/registry',True,'HEAD')[0],200);self.assertEqual(req('/registry/analysis',True,'HEAD')[0],200)
                 self.assertEqual(req('/tender-approvals/batch')[0],400)
+                self.assertEqual(req('/procurement-search')[0],503)
+                # Exact native mapping optional; never inferred from owner.
+                from dataclasses import asdict
+                from tests.test_company_mc_admitted_search_port import wire as page_wire
+                from tests.test_company_mc_procurement_search import ROW,page
+                from tools.company_mc_admitted_search_port import CatalogChannelBinding,AuthorizedCatalogRead
+                from tools.company_mc_procurement_search import CatalogQuery
+                mapping={'schema':'amc.catalog-channel-binding/1','owner':asdict(binding),
+                         'principal_sha256':'a'*64,'admission_sha256':'b'*64,'admitted_ids':[ROW.id]}
+                mapping_art=put(root/'CATALOG-BINDING.json',wire(mapping))
+                channel=CatalogChannelBinding.from_admitted_mapping(mapping)
+                calls=[]
+                def transport(request_id,query):
+                    calls.append(query)
+                    q=CatalogQuery()
+                    return AuthorizedCatalogRead(channel,request_id,query,page_wire(page(q,missing=0,binding=binding)))
+                extra=dict(procurement_search_transport=transport,procurement_search_binding_artifact=mapping_art[0])
+                with self.assertRaises(runtime.RegistrationRejected):compose_admitted_handler(data,reg,**kw,**extra)
+                with self.assertRaises(runtime.RegistrationRejected):compose_admitted_handler(data,reg,**kw,procurement_search_transport=transport)
+                cat_reg=replace(reg,approved=replace(e,artifacts=e.artifacts+(mapping_art,)))
+                handler=compose_admitted_handler(data,cat_reg,**kw,**extra)
+                self.assertEqual(req('/procurement-search',False)[0],403)
+                self.assertEqual(calls,[])
+                self.assertEqual(req('/procurement-search')[0],200)
+                self.assertEqual(len(calls),2)
+                bad=put(root/'FOREIGN-CATALOG.json',wire(dict(mapping,owner=asdict(replace(binding,organization_id='sionika')))))
+                with self.assertRaises(runtime.RegistrationRejected):compose_admitted_handler(data,replace(reg,approved=replace(e,artifacts=e.artifacts+(bad,))),**kw,**{**extra,'procurement_search_binding_artifact':bad[0]})
+                put(mapping_art[0],wire(dict(mapping,admitted_ids=[])))
+                with self.assertRaises(runtime.RegistrationRejected):compose_admitted_handler(data,cat_reg,**kw,**extra)
                 with self.assertRaises(runtime.RegistrationRejected):compose_admitted_handler(data,replace(reg,approved=replace(e,artifacts=artifacts+(packet_art,scope_art,))),**kw)
                 with self.assertRaises(runtime.RegistrationRejected):compose_admitted_handler(data,replace(reg,approved=replace(e,artifacts=artifacts+(cfg_art,scope_art,))),**kw)
                 # Same source packet, alternate valid-shaped request/preimage pairs: HOLD.
