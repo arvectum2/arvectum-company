@@ -29,6 +29,28 @@ def manual():
     "official_url":"https://zakupki.gov.ru/epz/order/notice/ea20/view/common-info.html?regNumber="+"1"*19,
     "copy_url":"https://tenderdata.net/notice/"+"1"*19}]}
 class TenderView(unittest.TestCase):
+ def test_rebind_only_exact_new_release_and_same_reader(self):
+    accepted=dtr()
+    self.assertEqual(accepted["release"],"41d24ddf0be6b1636243b013193eb7e5ed05d270")
+    html=render_tender_sections(dtr_receipt=accepted,now=T)
+    self.assertIn("поиск неполон",html)
+    self.assertIn("Подтверждённые автоматические карточки не получены",html)
+    for key,bad in (("release","8e741462943c4e46c7f6fa41e949a89c9dccf737"),("reader_sha256","a"*64)):
+      changed=dict(accepted,**{key:bad})
+      rendered=render_tender_sections(dtr_receipt=changed,now=T)
+      self.assertIn("Источник не подтверждён",rendered)
+      self.assertNotIn("БД DTR прочитана",rendered)
+ def test_dtr_health_visible_outside_diagnostics_and_separate_sionika(self):
+    valid=render_tender_sections(dtr_receipt=dtr(),sibur_shortlist=sibur(),now=T)
+    invalid=render_tender_sections(dtr_receipt=dict(dtr(),release="0"*40),sibur_shortlist=sibur(),now=T)
+    marker='<details class="amc-tender-diagnostics">';sionika='<section id="sionika-tenders">'
+    self.assertIn("Состояние запусков DTR:",valid.split(marker,1)[0])
+    self.assertEqual(valid.split(marker,1)[0].count("поиск неполон"),2)
+    self.assertIn("Источник не подтверждён",invalid.split(marker,1)[0])
+    self.assertNotIn("БД DTR прочитана",invalid.split(marker,1)[0])
+    self.assertEqual(valid.split(sionika,1)[1],invalid.split(sionika,1)[1])
+    stale=render_tender_sections(dtr_receipt=dtr(),now=T+timedelta(minutes=20)).split(marker,1)[0]
+    self.assertIn("Снимок чтения БД DTR устарел",stale)
  def test_real_scope_rows_and_unknown_dtr(self):
     s=render_tender_sections(dtr_receipt=dtr(),sibur_shortlist=sibur(),arvectum_manual=manual(),now=T)
     self.assertIn("Автоматическая выдача DTR",s);self.assertIn("автоматическая выдача не подтверждена",s)

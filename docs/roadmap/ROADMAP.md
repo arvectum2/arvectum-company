@@ -226,6 +226,14 @@ Workspace First remains an internal interface direction, subordinate to current 
 
 Owner-approved planning scope: MC-T010–MC-T021 (all OPEN) in [existing Mission Control Spec Kit](../../specs/001-mission-control-roadmap-traceability/tasks.md), with [requirements](../../specs/001-mission-control-roadmap-traceability/spec.md), [plan](../../specs/001-mission-control-roadmap-traceability/plan.md) and [traceability ledger](../../specs/001-mission-control-roadmap-traceability/traceability.json). Unify all project roadmaps, deterministic status and dependency validation, existing Collector integration, portfolio traffic light and independent acceptance. Preserve AWM P0, project ownership, history and existing admission gates. Planning approval is not implementation or deployment approval.
 
+## 31.12.2026 — AMC finite procurement read-side observation
+
+[Independent actual V6 acceptance](../operations/AMC-DTR-FINITE-R3-READER-20261231.md#actual-v6-acceptance--31-december-2026-121301-msk), 12:13:01 MSK: owner GET 5×200, expected validation 400 and direct 403; live automatic archive observation 3/16 verified, 2 pending, 11 missing; 1,308 XML. Sionika and prior history retained. This is a narrow operational result in the procurement capability, not whole-market coverage, legal eligibility, a registry write, or a strategic/MC task closure; M5/M6 evidence and existing task markers are unchanged. Next: natural verified receipts within the admitted finite scope; explicit dated fallback otherwise.
+
+## 31.12.2026 — AMC project-source review navigation candidate
+
+[Source-only owner view](../operations/AMC-OWNER-PROJECT-SOURCE-REVIEW-20261231.md): compact 23-project source-review grouping with exact detail anchors and separated fresh, historical, unconfirmed and delegated observations. MC-T019 remains OPEN; no inferred readiness/closure, no production change. Independent source review and separately approved paired owner UI publication remain required.
+
 ## 15. 2026-12-31 — обзор экосистемы (review candidate, no promotion)
 
 [Аудит портфеля, источников и зависимостей](../operations/ECOSYSTEM-PORTFOLIO-AUDIT-2026-12-31.md): сводка для существующих AC-405/407 и MC-T001/T010–T021, не новый реестр/очередь/roadmap. Сохраняются действующие Strategy 2.0, PORT001–008, AWM P0, TA/AMC P1, ARC continuity и consumer-driven DP/OS; 23 AMC review identities отделены от governed portfolio и actual acceptance. Нативные проекты и датированные source/operational evidence остаются первичными. Ни один статус/грант/бюджет/допуск не изменён этим proposal.

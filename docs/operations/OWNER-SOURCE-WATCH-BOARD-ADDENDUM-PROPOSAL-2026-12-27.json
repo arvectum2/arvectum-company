@@ -1,0 +1,107 @@
+{
+  "additions": [
+    {
+      "blob_oid": "b780f7bf60684e80df51010bd8f2d11485907855",
+      "bytes": 760,
+      "project": "Arvectum OS",
+      "sha256": "efc6f272ed3af9a6594ee1e50a42f21ababf207f50e132e310c80b355d39372b",
+      "source_ref": {
+        "path": "docs/engineering/specs/001-roadmap-traceability/tasks.md",
+        "ref": "d3cdb8e014f416ad3c969413d6ddbeb3bb72d523",
+        "repo": "arvectum-os",
+        "scope": "canonical_commit"
+      }
+    },
+    {
+      "blob_oid": "c59336056ab9c0d65869b715b3f026d8a621fe21",
+      "bytes": 20424,
+      "project": "Arvectum OS",
+      "sha256": "0542664d0e8d3f067d703ace489c66929ea43f3e18d8c30095fbb3f8a7a4b563",
+      "source_ref": {
+        "path": "docs/engineering/specs/002-script-first/tasks.md",
+        "ref": "d3cdb8e014f416ad3c969413d6ddbeb3bb72d523",
+        "repo": "arvectum-os",
+        "scope": "canonical_commit"
+      }
+    },
+    {
+      "blob_oid": "688cd7aa7eecb8535fdeca7a72c283be92edda81",
+      "bytes": 2203,
+      "project": "Arvectum Tools",
+      "sha256": "6d6988700605b3f046011539d465082cc181edc8af73435aee3ca9acaceb6ca8",
+      "source_ref": {
+        "path": "core/docs/specs/001-portfolio-roadmap-traceability/tasks.md",
+        "ref": "7f88432aa49ec9af8efd1f5ddc057b570d242219",
+        "repo": "arvectum-tools",
+        "scope": "canonical_commit"
+      }
+    },
+    {
+      "blob_oid": "8f0785803dc0b4e16b00e2c96d8cce018725f1d5",
+      "bytes": 689,
+      "project": "Creative Test Agent",
+      "sha256": "fac97d21a33cfb80e1b4812b32d70592a8e5dfc6e425d3e75593a41a50804bb1",
+      "source_ref": {
+        "path": "specs/001-pilot-roadmap-traceability/tasks.md",
+        "ref": "161e27f0d42877af75c68b683753ca031f47fc99",
+        "repo": "creative-test-agent",
+        "scope": "canonical_commit"
+      }
+    },
+    {
+      "blob_oid": "3471c793f80c249c180620ec3064d9fd981ddfb0",
+      "bytes": 831,
+      "project": "DealForge",
+      "sha256": "9404e0e0f10155f70df9a610a19d8586f77350dbf2382d8f1cd56fd15d964b1c",
+      "source_ref": {
+        "path": "specs/001-commercial-hypothesis-traceability/tasks.md",
+        "ref": "e3848ee93508b56e0b73d2d2d4c4cb4a43c2af63",
+        "repo": "deal",
+        "scope": "canonical_commit"
+      }
+    },
+    {
+      "blob_oid": "9a14f9bbcacf2841d48e2e2c21e7af0487cf6aa3",
+      "bytes": 748,
+      "project": "Discount Parser",
+      "sha256": "ca03d74115d5bde2aac2339ba8fab24678e3438a0905bb94538e2585c07b7028",
+      "source_ref": {
+        "path": "specs/001-contained-product-traceability/tasks.md",
+        "ref": "67ffb303eab0668b81ea5ab147b0d9b743f06b93",
+        "repo": "discount-parser",
+        "scope": "canonical_commit"
+      }
+    },
+    {
+      "blob_oid": "a67d59a87b0a61dd8629e193999027201b1fc52c",
+      "bytes": 584,
+      "project": "Doors Parser",
+      "sha256": "8933e50cc0077f6d728b061f66087da5306fe3e48723883a3c939f5a6a5ce95d",
+      "source_ref": {
+        "path": "specs/001-contained-extraction-reference/tasks.md",
+        "ref": "48d7cf1dd9b0040087a77793c5126164194c3ac1",
+        "repo": "doors_parser",
+        "scope": "canonical_commit"
+      }
+    },
+    {
+      "blob_oid": "c897ab32d22538401a995a1115bf923d5c5a8a05",
+      "bytes": 684,
+      "project": "Корпоративный сайт",
+      "sha256": "cdd98506c8a20c8f260d40f7383818ce806080f02e0d70b637dd7cd9b4ea1ac7",
+      "source_ref": {
+        "path": "specs/001-site-roadmap-traceability/tasks.md",
+        "ref": "eca91f0b1a99b7d669ca9dc4188068220dcc92ce",
+        "repo": "arvectum-site",
+        "scope": "canonical_commit"
+      }
+    }
+  ],
+  "base_snapshot_sha256": "1911e34f4056d7201bae5524c366be698079da581219ff30aa244b87f1e1b126",
+  "base_source_refs": 35,
+  "delegated_source_refs": 5,
+  "expanded_source_refs": 43,
+  "project_count": 22,
+  "schema": "company.amc.watch-board-addendum/1",
+  "state": "proposal_only_approval_required"
+}
