@@ -87,3 +87,41 @@ The finite owner-only read-side is now operational; future natural
 receipts update it within the admitted scope, otherwise dated fallback.
 Do not extend the finite collection window or promote overall roadmap
 closure on this receipt alone.
+
+## Actual V7 owner interface acceptance — 31 December 2026, 15:46:42 MSK
+
+Exact, owner-approved portal-only rollout completed with exit 0; independent
+actual read-only review returned GO. Activation receipt SHA-256:
+`9be19b86062cd82c5b154313e6a5e2cd9c9c169ae4a3f0e99a92b5906acbd95e`.
+The staged manifest SHA-256 is
+`6484ed53bf7741055a195257e8a16a94fc3c94000ecb6008eee8eab220e332fe`;
+installer SHA-256
+`9a011e1a0ff16da4d674e0c00ace7fb8069eb356247b1358ff92379bec6011a4`.
+
+The two independently accepted source components are exactly:
+
+- DTR owner summary and collapsed diagnostics: commit
+  `6442599b7c939e75d42ef356a9d69f7314f5f153`, tree
+  `ff92a02e918f7c3debd1fcfd379ad9074e648f81`.
+- Owner project source index and navigation: commit
+  `132a4be87d8bafa4dbd73de941bff113f469c001`, tree
+  `e080a41b3cf7d7477005f142e2a4c4ec9aed7140`.
+
+Native registration changed portal PID 4686 → 25503. Current portal plist
+SHA-256 `a1f6fb65cc62085cab745e627a08b5eaa5cf6b7921136a9ebc98b4529f62aeb7`.
+The previous V6 plist `309d52a22f8ba2262f724d2500f1ff1c8b35443a7f6f0835848d04752922c068`
+is retained byte-exact for rollback; metadata registration and source pins
+were unchanged. Independent actual owner GET: five 200 (home, registry,
+analysis index, known analysis card, approvals); invalid batch 400,
+unauthorized direct 403. All 23 project anchors and targets were verified;
+project sources remain evidence-labelled, not claimed completed tasks.
+The DTR was honestly DATED: 3/16 verified, 2 pending, 11 missing (1,308
+XML in the last dated observation); no fresh market-wide result inferred.
+Sionika and AWM navigation remain visible. No database write, provider
+request, metadata update, additional service or schedule change was made.
+
+This acceptance concerns only the two source components and the portal
+interface. The separately reviewed analysis-card executive summary
+`e6450c04306172b89bf6e79b9466cd9fe686404e` and the canonical reconciliation
+branch are source-only, not installed by V7. Formal roadmap closure and
+broader registry/market completeness are not inferred from this switch.
