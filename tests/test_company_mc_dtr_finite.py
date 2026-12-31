@@ -6,7 +6,8 @@ from unittest.mock import patch
 from tools import company_mc_dtr_finite as f
 from tools.company_mc_dtr_active_shortlist import canonical,sha
 from tools.company_mc_owner_tenders_view import render_tender_sections
-from tests.test_company_mc_dtr_active_shortlist import wire,parse,T,OBS
+from tests.test_company_mc_dtr_active_shortlist import wire,parse,row,T,OBS
+from tests.test_company_mc_owner_tenders_view import dtr,sibur
 
 NOW=datetime(2026,12,31,8,15,tzinfo=timezone.utc)
 def base():
@@ -125,4 +126,40 @@ class Finite(unittest.TestCase):
         absent=render_tender_sections(dtr_finite={"state":"UNAVAILABLE"},dtr_active_export=archive,now=T)
         self.assertIn("Synthetic service",absent)
         self.assertIn("Сохранён прежний датированный срез",absent)
+    def test_operator_summary_counts_not_technical_and_legacy_diagnostics_preserved(self):
+        review=row(state="NEEDS_REVIEW",review_reasons=["PRICE_UNCONFIRMED"],price_rub=None,
+                   registry_number="1"*19,official_url="https://zakupki.gov.ru/epz/order/notice/ea20/view/common-info.html?regNumber="+"1"*19)
+        r,b=wire([row(),review]);archive=parse(r,b)
+        finite={"state":"OBSERVED","observed_at_utc":OBS.isoformat(),"coverage":{"verified":3,"pending":2,"missing":11,"documents":1308},"archive":archive}
+        html=render_tender_sections(dtr_finite=finite,dtr_active_export=archive,dtr_receipt=dtr(),dtr_partial_attempt={},sibur_shortlist=sibur(),now=T)
+        visible=html.split('Предыдущий архивный срез',1)[0]
+        self.assertIn('Архивный поиск: охват неполный',visible)
+        self.assertIn('3/16 групп',visible);self.assertIn('1 отобрано, 1 требуют проверки',visible)
+        self.assertNotIn('XML',visible);self.assertNotIn('Состояние запусков DTR:',visible);self.assertNotIn('Проверка архивов:',visible)
+        diag=html.split('Состояние источников и диагностика',1)[1]
+        self.assertIn('1308',diag);self.assertIn('XML',diag);self.assertIn('Состояние запусков DTR:',diag);self.assertIn('Проверка архивов:',diag)
+        before=render_tender_sections(dtr_active_export=archive,sibur_shortlist=sibur(),now=T)
+        self.assertEqual(html.split('<section id="sionika-tenders">',1)[1],before.split('<section id="sionika-tenders">',1)[1])
+        stale=render_tender_sections(dtr_finite=finite,now=T+timedelta(hours=1))
+        self.assertIn('data-amc-finite-observation="dated"',stale);self.assertIn('В обработке на дату среза',stale)
+        self.assertNotIn('Предыдущий архивный срез',stale)
+        finite["coverage"]={"verified":16,"pending":0,"missing":0,"documents":9999}
+        full=render_tender_sections(dtr_finite=finite,now=T)
+        self.assertIn('Проверены все 16 групп ограниченного архивного плана',full);self.assertIn('Не весь рынок',full)
+        unavailable=render_tender_sections(dtr_finite={"state":"UNAVAILABLE"},now=T)
+        self.assertIn('Прежний подтверждённый срез недоступен',unavailable);self.assertNotIn('Сохранён прежний датированный срез',unavailable)
+    def test_counts_follow_displayed_nonexpired_rows_only(self):
+        r,b=wire();archive=parse(r,b);q={"state":"DATED_ONLY","observed_at_utc":OBS.isoformat(),"coverage":{"verified":2,"pending":2,"missing":12,"documents":1253},"archive":archive}
+        html=render_tender_sections(dtr_finite=q,now=T+timedelta(days=4))
+        self.assertIn('0 отобрано, 0 требуют проверки',html);self.assertNotIn('Synthetic service',html)
+        self.assertIn('это не означает отсутствие закупок',html)
+    def test_no_verified_archive_never_reports_known_zero_candidates(self):
+        from tools.company_mc_dtr_active_shortlist import PROFILE_LAWS
+        r,b=wire([],missing223=False);r["status"]="PARTIAL_OR_REVIEW"
+        for cell,p in zip(r["cells"],PROFILE_LAWS):
+            cell["status"]="MISSING"
+            r["profile_coverage"]["profiles"][p].update(state="INCOMPLETE_SCOPE",verified_cells=0,counts=None,scope_sha256=sha(canonical([cell])))
+        v=parse(r,b);q={"state":"DATED_ONLY","observed_at_utc":OBS.isoformat(),"coverage":{"verified":0,"pending":0,"missing":16,"documents":0},"archive":v}
+        html=render_tender_sections(dtr_finite=q,now=T)
+        self.assertIn('Подборка неизвестна: подтверждённых архивных срезов нет',html);self.assertNotIn('0 отобрано',html)
 if __name__=="__main__":unittest.main()

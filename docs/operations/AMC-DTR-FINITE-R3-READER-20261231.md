@@ -87,3 +87,20 @@ The finite owner-only read-side is now operational; future natural
 receipts update it within the admitted scope, otherwise dated fallback.
 Do not extend the finite collection window or promote overall roadmap
 closure on this receipt alone.
+
+## Next operator increment — source-only, 31 December 2026
+
+The accepted V6 finite input contract is unchanged. A compact owner-facing
+summary separates the limited plan (verified/pending/missing, original
+observation time and dated-only state) from the wider archive shortlist
+(currently displayable candidates by known deadline, review-needed). The
+XML count, legacy PG/partial-attempt diagnostics, current archive scope
+and previous archive detail remain available under collapsed diagnostics,
+not competing visible status banners. Unverified/absent history does not
+become a zero market count. Legacy-only/unavailable views still show
+legacy status; absence of a valid previous archive is explicit.
+No collector, registry, source receipt, auth, Sionika, AWM, or status
+authority changes; no new source, deployment or completed roadmap gate is
+claimed. Next: independent review of the exact source, then an isolated
+copy of the existing V6 owner renderer and bounded GET/mobile smoke if
+approved, preserving the V6 preimage.

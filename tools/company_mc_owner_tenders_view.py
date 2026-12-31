@@ -495,6 +495,35 @@ def _shadow_diagnostic(v,archive,now):
     return status,text+" Это не общая выдача рынка."
 
 
+def _finite_operator_summary(coverage,archive,stamp,observed,now):
+    # Group progress and the wider archived shortlist are distinct scopes.
+    # An old observation is always dated, never a live run/market claim.
+    verified,pending,missing=(coverage[k] for k in ("verified","pending","missing"))
+    if not observed:
+        headline="Последний датированный архивный охват; новый результат не подтверждён"
+        context="Показатели на дату среза"
+    elif verified==16:
+        headline="Проверены все 16 групп ограниченного архивного плана"
+        context="Последнее подтверждённое наблюдение"
+    else:
+        headline="Архивный поиск: охват неполный"
+        context="Последнее подтверждённое наблюдение"
+    counts={"OBSERVED_CANDIDATE":0,"NEEDS_REVIEW":0}
+    for row in archive["rows"]:
+        expiry=_clock(row["deadline_utc"]) if row["deadline_utc"] is not None else None
+        if expiry is None or expiry>now:counts[row["state"]]+=1
+    archived_verified=sum(v["verified_cells"] for v in archive["profile_coverage"]["profiles"].values())
+    candidate_text=('Подборка из всей подтверждённой архивной истории: <strong>'+str(counts["OBSERVED_CANDIDATE"])+
+        ' отобрано, '+str(counts["NEEDS_REVIEW"])+ ' требуют проверки.</strong> По указанным срокам; текущий юридический статус не проверен.'
+        if archived_verified else 'Подборка неизвестна: подтверждённых архивных срезов нет. Это не означает отсутствие закупок.')
+    return ('<section class="amc-finite-overview" aria-label="Архивный охват DTR" data-amc-finite-observation="'+
+        ('recent' if observed else 'dated')+'"><h4>'+esc(headline)+'</h4><p class="amc-finite-date">'+esc(context+': '+stamp+'. Не весь рынок.')+'</p>'+
+        '<dl class="amc-finite-grid"><div><dt>Проверено</dt><dd>'+str(verified)+('/16 групп')+'</dd></div>'+
+        '<div><dt>В обработке'+('' if observed else ' на дату среза')+'</dt><dd>'+str(pending)+'</dd></div>'+
+        '<div><dt>Без подтверждения</dt><dd>'+str(missing)+'</dd></div></dl>'+
+        '<p class="amc-finite-candidates">'+candidate_text+'</p></section>')
+
+
 def render_tender_sections(*,dtr_receipt=None,sibur_shortlist=None,soap_scope=None,arvectum_manual=None,sionika_combined=None,dtr_active_export=None,dtr_shadow_status=None,geh_shortlist=None,dtr_partial_attempt=None,dtr_finite=None,now):
     """Pure parent view. No collector, network, eligibility, or market inference."""
     req(type(now) is datetime and now.utcoffset() is not None)
@@ -511,14 +540,14 @@ def render_tender_sections(*,dtr_receipt=None,sibur_shortlist=None,soap_scope=No
         note="Актуальная автоматическая выдача не подтверждена. "
     auto=('<details class="amc-tender-preview"><summary>Предпросмотр закупочной сводки</summary><p>Подтверждённая выгрузка недоступна; число кандидатов и сроки неизвестны.</p></details>'+_table(("Закупка","Заказчик","НМЦ","Срок подачи","Закон","Официальная ссылка","Фильтр"),
         '<tr><td colspan="7">'+esc(note+"Подтверждённые автоматические карточки не получены; это не означает отсутствие закупок.")+'</td></tr>'))
-    active_diagnostic=None;shadow_diagnostic=None;shadow=None
+    active_diagnostic=None;shadow_diagnostic=None;shadow=None;legacy_available=False;finite_active=False;finite_diagnostic=None
     if dtr_shadow_status is not None:
         try:shadow,shadow_diagnostic=_shadow_diagnostic(dtr_shadow_status,dtr_active_export,now)
         except (ValueError,KeyError,TypeError,OverflowError,AttributeError):
             shadow_diagnostic="Публикация нового источника не подтверждена."
     if dtr_active_export is not None:
         try:
-            auto,active_diagnostic=_active_archive_html(dtr_active_export,now,shadow)
+            auto,active_diagnostic=_active_archive_html(dtr_active_export,now,shadow);legacy_available=True
         except (ValueError,KeyError,TypeError,OverflowError,AttributeError):
             active_diagnostic="Срез архива не подтверждён."
     if dtr_finite is not None:
@@ -530,12 +559,15 @@ def render_tender_sections(*,dtr_receipt=None,sibur_shortlist=None,soap_scope=No
             req(_clock(dtr_finite["observed_at_utc"])<=now and dtr_finite["archive"]["observed_at_utc"]==dtr_finite["observed_at_utc"])
             observed=dtr_finite["state"]=="OBSERVED" and now-_clock(dtr_finite["observed_at_utc"])<=timedelta(minutes=45)
             main,diag=_active_archive_html(dtr_finite["archive"],now,show_archive_operator_status=False)
-            status=("Проверенный архивный охват" if observed else "Последний датированный архивный охват; новый результат не подтверждён")
-            status+=f": {c['verified']}/16 групп, {c['pending']} в обработке, {c['missing']} без подтверждения; {c['documents']} XML. {stamp}. Не весь рынок. Подборка ниже включает более широкую проверенную архивную историю."
-            auto='<p class="amc-tender-status">'+esc(status)+'</p>'+main+'<details class="amc-tender-diagnostics"><summary>Предыдущий архивный срез</summary>'+auto+'</details>'
+            overview=_finite_operator_summary(c,dtr_finite["archive"],stamp,observed,now)
+            previous=('<details class="amc-tender-diagnostics"><summary>Предыдущий архивный срез</summary>'+auto+
+                ('<p>'+esc(active_diagnostic)+'</p>' if active_diagnostic else "")+'</details>') if legacy_available else ""
+            auto=overview+main+previous
+            finite_active=True;finite_diagnostic=f"Обработано XML в ограниченном групповом плане: {c['documents']}. Это не количество закупок."
             active_diagnostic=diag
         except (ValueError,KeyError,TypeError,OverflowError,AttributeError):
-            auto='<p class="amc-tender-status">Текущий групповой архивный поиск не подтверждён. Сохранён прежний датированный срез.</p>'+auto
+            fallback="Сохранён прежний датированный срез." if legacy_available else "Прежний подтверждённый срез недоступен."
+            auto='<p class="amc-tender-status">Текущий групповой архивный поиск не подтверждён. '+fallback+'</p>'+auto
     dtr=_diagnostic(_dtr,dtr_receipt,now)
     partial=""
     if dtr_partial_attempt is not None:
@@ -545,6 +577,9 @@ def render_tender_sections(*,dtr_receipt=None,sibur_shortlist=None,soap_scope=No
             partial_text="Частичная проверка архивов не подтверждена."
         partial='<p class="amc-tender-status"><strong>Проверка архивов:</strong> '+esc(partial_text)+'</p>'
     combined=_diagnostic(_combined,sionika_combined,now)
+    run_status='<p class="amc-tender-status"><strong>Состояние запусков DTR:</strong> '+esc(dtr)+'</p>'
+    run_diagnostics=(run_status+partial+'<p>'+esc(finite_diagnostic)+'</p>') if finite_active else ""
+    operator_status="" if finite_active else run_status+partial
     style=('<style>.amc-tender-scroll{overflow-x:auto;width:100%;border:1px solid #dbe5e5;border-radius:9px}'
       '.amc-tender-table{width:100%;min-width:730px;border-collapse:collapse;text-align:left}'
       '.amc-tender-table th,.amc-tender-table td{padding:10px;border-bottom:1px solid #e4e9ed;vertical-align:top}'
@@ -554,6 +589,12 @@ def render_tender_sections(*,dtr_receipt=None,sibur_shortlist=None,soap_scope=No
       '.amc-tender-status{padding:.45rem .8rem;background:#fff5e4;border:1px solid #e9ca91;border-radius:9px;margin-bottom:.65rem}'
       '.amc-tender-preview{padding:.5rem .8rem;border:1px solid #dbe5e5;border-radius:9px;margin-bottom:.65rem}'
       '.amc-tender-preview li,.amc-tender-preview a{overflow-wrap:anywhere}'
+      '.amc-finite-overview{border:1px solid #c9d9db;background:#f6fafa;border-radius:10px;padding:14px;margin-bottom:14px}'
+      '.amc-finite-overview h4{margin:0 0 6px;font-size:1.05rem;color:#254753}.amc-finite-date{margin:0;color:#52606b;font-size:.9rem}'
+      '.amc-finite-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:12px 0}'
+      '.amc-finite-grid>div{background:white;border:1px solid #dbe5e5;border-radius:8px;padding:8px;min-width:0}'
+      '.amc-finite-grid dt{font-size:.82rem;color:#52606b;overflow-wrap:anywhere}.amc-finite-grid dd{margin:3px 0 0;font-size:1.3rem;font-weight:650;color:#254753}'
+      '.amc-finite-candidates{margin:0;font-size:.9rem;line-height:1.5}'
       '.amc-mobile-label{display:none}'
       '@media(max-width:600px){'
       '.amc-tender-scroll{overflow:visible;border:0;border-radius:0}'
@@ -570,8 +611,8 @@ def render_tender_sections(*,dtr_receipt=None,sibur_shortlist=None,soap_scope=No
       '.amc-cell-value{display:block;min-width:0;overflow-wrap:anywhere;word-break:normal}'
       '.amc-tender-table tbody td[colspan]{display:block;order:0;border:0}'
       '}</style>')
-    return (style+'<section id="arvectum-tenders"><h2>Закупки · Арвектум</h2><h3>Автоматическая выдача DTR</h3><p class="amc-tender-status"><strong>Состояние запусков DTR:</strong> '+esc(dtr)+'</p>'+partial+auto+
-       _manual_html(arvectum_manual,now)+ '<details class="amc-tender-diagnostics"><summary>Состояние источников и диагностика</summary><p>'+esc(soap)+'</p>'+('<p>'+esc(active_diagnostic)+'</p>' if active_diagnostic else '')+('<p>'+esc(shadow_diagnostic)+'</p>' if shadow_diagnostic else '')+'</details></section>'+
+    return (style+'<section id="arvectum-tenders"><h2>Закупки · Арвектум</h2><h3>Автоматическая выдача DTR</h3>'+operator_status+auto+
+       _manual_html(arvectum_manual,now)+ '<details class="amc-tender-diagnostics"><summary>Состояние источников и диагностика</summary>'+run_diagnostics+'<p>'+esc(soap)+'</p>'+('<p>'+esc(active_diagnostic)+'</p>' if active_diagnostic else '')+('<p>'+esc(shadow_diagnostic)+'</p>' if shadow_diagnostic else '')+'</details></section>'+
        '<section id="sionika-tenders"><h2>Закупки · Сионика</h2><h3>СИБУР — отдельная подтверждённая подборка</h3>'+
        _sibur_html(sibur_shortlist,now)+'<h3>ГЭХ / ЭТП ГПБ — отдельная подтверждённая подборка</h3>'+_geh_html(geh_shortlist,now)+
        '<details class="amc-tender-diagnostics"><summary>Ограничения источников</summary><p>СИБУР и ГЭХ — независимые наблюдения. Полнота рынка и право участия не подтверждены; совокупное состояние не выводится из этих подборок.</p><p>'+esc(combined)+'</p></details></section>')
