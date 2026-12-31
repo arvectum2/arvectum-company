@@ -740,11 +740,26 @@ def _executive_summary(sm,fields):
         o=get(fid);v=unknown if unknown is not None and o.state=="UNKNOWN" else value(fid)
         f=fields.get((fid,None))
         c=validate_coverage(f.coverage if f else None);p=validate_provenance(f.provenance if f else None,c,o)
-        note=" · "+_provenance_caption(sm[fid],o,c,p) if o.state in ("KNOWN","NOT_APPLICABLE") else ""
-        return '<div><dt>'+esc(label or sm[fid].label)+'</dt><dd>'+esc(v)+('<small>'+esc(note)+'</small>' if note else '')+'</dd></div>'
+        note=""
+        if o.state=="UNKNOWN":
+            # The executive view must not hide the same review distinction
+            # that the detailed card already preserves. A missing optional
+            # row is not evidence of an attempted search.
+            if f is None:
+                v=unknown or "Не заполнено"
+                note="Проверка не зафиксирована"
+            elif unknown is None:
+                v=COVERAGE_LABELS[c.state]
+            else:
+                note=COVERAGE_LABELS[c.state]
+        elif o.state in ("KNOWN","NOT_APPLICABLE"):
+            note=_provenance_caption(sm[fid],o,c,p)
+            if o.state=="KNOWN" and o.verification=="VERIFIED" and not o.review_required:
+                note+=" · сверено"
+        return '<div><dt>'+esc(label or sm[fid].label)+'</dt><dd>'+esc(v)+('<small> · '+esc(note)+'</small>' if note else '')+'</dd></div>'
     def group(title,rows):
         rows=''.join(rows);return '<h3>'+esc(title)+'</h3><dl class="summary-grid">'+rows+'</dl>' if rows else ""
-    out=['<section class="card"><h2>Кратко о закупке</h2><p class="muted">Сводка по сохранённым сведениям. Сроки по источнику не подтверждают действующий юридический статус.</p>']
+    out=['<section class="card"><h2>Кратко о закупке</h2><p class="muted">Сводка по сохранённым сведениям. Источник и независимая сверка — разные вещи: отметка «сверено» означает подтверждённую независимую проверку; без неё такая проверка не подтверждена. Сроки по источнику не подтверждают действующий юридический статус.</p>']
     out.append(group("Решение и сроки",[
       row("decision.owner_decision","Решение владельца"),row("decision.submitted","Подача отмечена"),row("decision.ai_recommendation","Рекомендация (не решение владельца)","Не зафиксирована"),
       row("decision.profile_match","Соответствие профилю"),row("procedure.deadline_at","Срок по источнику")]))
