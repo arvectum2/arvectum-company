@@ -253,3 +253,7 @@ The [existing Spec004 gate map](../../specs/004-ecosystem-execution-sequence/tas
 ## 31.12.2026 — F4 owning-source merges verified (OPEN)
 
 The [existing Spec004 checkpoint](../../specs/004-ecosystem-execution-sequence/tasks.md#3112--f4-owning-source-merges-verified-1805-utc-append-only) records completed **source integration only** in Company PR104 (`c2270e44`), Tender Agent PR830 (`38bc719a`) and Data Platform PR156 (`258ec05f`), exact GitHub/GitVerse main parity. Next: native TA/DP SDK0.5 and exact tenant-scoped read contract qualification, then real AMC owner search and independent native acceptance; prior V7 remains separate and DP WAL/source-health HOLD remains unresolved. All F4/runtime/native tasks stay OPEN; finite admitted scope is not market coverage, and no production, provider or data authority is granted here.
+
+## 31.12.2026 — F4 native preparation checkpoint (OPEN)
+
+[Spec004 checkpoint](../../specs/004-ecosystem-execution-sequence/tasks.md#3112--f4-native-preparation-checkpoint-1825-utc-append-only): TA canonical singleton/rebind integration `4e0ed838`, AMC inactive admitted query port `3af1910`, DP native compatibility R2 `7a7701e` with PostgreSQL/WAL HOLD; separately verified inactive AMC V8 dated shortlist `6254d5d` awaits owner decision. No production or formal closure. Next exact native compatibility, authorized canonical source/tenant identity and actual owner search; source-only or historical finite coverage cannot stand in for live market evidence.

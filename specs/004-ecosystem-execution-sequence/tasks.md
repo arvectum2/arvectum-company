@@ -126,3 +126,40 @@ Keep DP recovery/WAL HOLD and AWM P0 parallel, without replay or fabricated
 data. Full canonical-source, coverage, live tenant, document/cursor/facet and
 operational F4 evidence still OPEN. Do not infer F4 acceptance from three
 source merges or synthetic tests.
+
+## 31.12 — F4 native preparation checkpoint (18:25 UTC; append-only)
+
+Exact ordinary source candidates (local Git object identities verified, not
+main merge or runtime acceptance):
+
+- TA integration `4e0ed838a221ed22f0c96b3121cd89c775f873e5` / tree
+  `582a1ca11f5166a57d37a6f77b668eeb8275ef78`: incorporates independently
+  reviewed singleton intake R3 `445193a2` and generalized schema133 release
+  binding `4b254469`. Bounded existing canonical lookup/create-once logic
+  preserves source identity, authority, unknowns and immutable historical
+  receipt checks. The actual archived case is not admitted, no real UUID or
+  grant inferred, no DB write; native rebind and genuine read/transaction
+  evidence remain OPEN.
+- AMC admitted-search port `3af1910fc9c57d2033fa303c3c72f556b46346d6` /
+  tree `0067da03f705f94eed0ce42d38799ff73f855691`: inactive canonical
+  read adapter through existing owner-service composition. Actual upstream
+  scope/identity, native tenant ACL and real ordinary owner query remain OPEN.
+- DP legacy-native compatibility R2 `7a7701ecd429bb68d9124e23c19d78931a221a97` /
+  tree `5a7597b33ad90975a7972d1b6a19b9b6be59ce67`: isolated qualification
+  only, actual PostgreSQL compatibility and DP WAL/source-health HOLD remain;
+  cannot infer current DP API/SDK adoption or coverage from source.
+- Separate AMC V8 dated DTR shortlist filtering `6254d5d20b0bb6cc5cb143d42301ab750afe74ad` /
+  tree `fb1e63f14cd46b1f9624a720a9e9309e4e04b8d2`: verified inactive
+  package, owner decision pending. Finite verified historical archive only,
+  not new source acquisition, full market coverage or canonical search.
+  V7 remains the admitted runtime until exact separate activation and readback.
+
+Next: retain all current P0 backup/recovery and WAL holds; finish exact TA/DP
+inactive/native compatibility, source/binding/prewrite and ACL qualification.
+Authorize only the precise reviewed archived source and canonical lookup,
+resolve ambiguity/missing via the separately approved create-once service
+if needed, then bind the actual native AMC port and prove tenant isolation
+plus real owner GET/readback; no guessed ID, no direct SQL or a fabricated
+grant. V8 dated shortlist improvement is an independent owner decision and
+must not substitute for the canonical F4 search. Every F0–F6/AMC-003 formal
+gate remains OPEN; no source-only result authorizes rollout.
