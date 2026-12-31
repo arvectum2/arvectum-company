@@ -48,3 +48,44 @@ and dependency pins, one exact reversible portal-only activation with
 owner authorization and independent acceptance. No business/roadmap closure
 is inferred from this source merge. Main and the three original branches
 are not rewritten; deployment is still separately gated.
+
+## Reconciliation of existing admitted project-view source equivalents
+
+A source-only inventory found exact committed equivalents of the live
+private project's five additional view modules in the divergent local
+Company main history. The runtime code was compared by digest only and
+not copied; no local operational input or credential is included here.
+
+| Existing feature | Source commit(s) | Exact live/source equivalent SHA-256 |
+|---|---|---|
+| Expanded source watch review | `413cb955910ca06e6f98df59c4bf9c0d45c4d459` | `ae1399684c3346d11d969c9315d7c142dce87dd7647536f007289ed7cf571c8b` |
+| Repository presence | `e2665f0a6ccd222b26e04712c3083abd26a702a7`, subsequent source clarification `c018d5f`, `e0d91eee67477f9105f88d9e3cf7cc0593f33308` | `31c2373057d8b4b7a0a45856535584dbb395cf8602e0be87b6bffa004de9073f` |
+| P1 local observations | `373e780066dee6b7274b79aa0efcce459311535c` | `88867c9a9b091b2b7faea120a22436598ef5f66bc9b0d767e914ab1b693e63fd` |
+| Private canonical observations | `f39e736c91193eef0c5b9e9c4f73307b768fc907` | `10e0157c6dd23fde8473b2f0f4f79184d08b7dfe462d9287337f1854ac865852` |
+| Held Calculator archive | `e0d91eee67477f9105f88d9e3cf7cc0593f33308` | `e20f8a42c96ef0e3e94b558767d0827863bd54fac1092d7b93b3e53539e08ded` |
+
+Only the two self-contained repository-presence and Calculator view
+modules were reconciled in this increment, using their exact Git bytes
+from `e0d91ee` and the matching already-reviewed optional fixed-file
+readback and home-render sections. The two optional policy pins retain
+existing validation and absence behavior; no new live source is admitted.
+Finite DTR, project and analysis rendering remain canonical. Seven original
+feature tests plus a synthetic combined pinned-read/finite-view regression
+check passed; preceding home/server/project/DTR tests also passed. No
+existing source author history or branch was rewritten.
+
+The wider source dependency inventory spans 17 modules; 12 were missing
+before this increment, 10 remain missing. In addition to the three unreconciled
+view modules, the missing dependencies include `company_mc_expanded_watch_review`,
+`company_mc_owner_watch43`, `company_mc_p1_local_source_read`,
+`company_mc_p1_owner_summary`, `company_mc_private_canonical_summary`,
+`company_mc_watch_pair`, and `source_watch_scope_r2`. Some contain publication
+or collector semantics; copying them piecemeal without the source authority,
+pinned inputs and authoritative scheduling review would not be a coherent
+release. At the observation, local `main` was 82 commits unique on its side
+versus 54 unique on the integration side, whereas mirrored `main` was an
+ancestor of the original integration tip (34 commits behind). The active
+home and server runtime wrappers differ from both source histories; exact
+current live configuration/pins and producer state still require separate
+admission before a future release. No wholesale merge, live update or
+completion claim is made. The accepted V7 operator-only package is separate.
