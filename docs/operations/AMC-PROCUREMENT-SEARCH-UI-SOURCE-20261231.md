@@ -97,3 +97,14 @@ The canonical composition accepts the callback only together with its separate e
 ### Limited DTR table filter (source-only interim slice)
 
 The existing owner DTR section can filter the latest verified, dated shortlist by title/notice number, law, and maximum confirmed RUB price; this is **not** the general catalog search. The server authenticates the owner before reading the same validated archive, accepts only bounded `dtr_q`, `dtr_law`, `dtr_max_price` GET parameters, displays matched/total eligible rows, excludes unknown prices only when a price ceiling is selected, and never changes the DTR coverage, prior historical table, private registry or Sionika. An unverified archive does not acquire a zero-result claim. The root-page GET form is scriptless, same-origin, no-store, with no mutation route. No new data source, provider call, authority, or database write. Actual native V7 preimage HTML was separately previewed without activation; canonical source and native deployment remain separate.
+
+### Actual V8 acceptance (31.12.2026, 23:30 MSK)
+
+Separate dated-table filter activation succeeded and was independently
+read back: root and filtered owner GETs 200 (3/3 existing dated rows,
+one exact combined filter match), malformed filter 400, direct unauthorized
+403. Registry, project navigation (23 anchors), Sionika and AWM preserved;
+metadata job unchanged, recoverable prior V7 retained. Private receipt
+`50488e03…`. This is not a native admitted-catalog channel or market
+coverage result. The admitted port remains inactive, with F4 and AMC-003
+gates OPEN. No new provider/DB/TA/DP action.

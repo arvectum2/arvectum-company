@@ -163,3 +163,21 @@ plus real owner GET/readback; no guessed ID, no direct SQL or a fabricated
 grant. V8 dated shortlist improvement is an independent owner decision and
 must not substitute for the canonical F4 search. Every F0–F6/AMC-003 formal
 gate remains OPEN; no source-only result authorizes rollout.
+
+## 31.12 — AMC V8 dated shortlist actual acceptance (20:30 UTC; append-only)
+
+The separate approved V8 operator filter deployment succeeded at 20:29:49 UTC
+(23:29:49 MSK) from exact source `6254d5d20b0bb6cc5cb143d42301ab750afe74ad`;
+independent actual readback GO. Private activation receipt digest `50488e03…`;
+prior V7 preserved. Actual owner root and known filtered GETs 200, 3/3 existing
+dated rows and exact combined filter 1/3, explicit dated-only (not market-wide)
+scope, 23 project anchors, Sionika/AWM and registry retained; malformed filter
+400 and direct unauthorized filter 403. Metadata job unchanged. No provider,
+source scope, DB, TA or DP deployment occurred in that operation.
+
+This closes only the separately approved V8 dated-table publication. All
+F0–F6 and AMC-003 formal gates remain OPEN; no new coverage, current market
+status, actual admitted canonical UUIDs, native tenant binding or full-market
+search is inferred. The accepted AMC port remains inactive. Next: exact
+TA canonical source/tenant binding and DP producer/SDK compatibility, then
+actual AMC admitted search/independent readback; DP WAL HOLD persists.

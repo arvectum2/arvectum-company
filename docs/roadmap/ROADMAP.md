@@ -257,3 +257,7 @@ The [existing Spec004 checkpoint](../../specs/004-ecosystem-execution-sequence/t
 ## 31.12.2026 — F4 native preparation checkpoint (OPEN)
 
 [Spec004 checkpoint](../../specs/004-ecosystem-execution-sequence/tasks.md#3112--f4-native-preparation-checkpoint-1825-utc-append-only): TA canonical singleton/rebind integration `4e0ed838`, AMC inactive admitted query port `3af1910`, DP native compatibility R2 `7a7701e` with PostgreSQL/WAL HOLD; separately verified inactive AMC V8 dated shortlist `6254d5d` awaits owner decision. No production or formal closure. Next exact native compatibility, authorized canonical source/tenant identity and actual owner search; source-only or historical finite coverage cannot stand in for live market evidence.
+
+## 31.12.2026 — AMC V8 dated shortlist live (F4 OPEN)
+
+[Actual V8 checkpoint](../../specs/004-ecosystem-execution-sequence/tasks.md#3112--amc-v8-dated-shortlist-actual-acceptance-2030-utc-append-only): owner-approved dated table filtering live, independent GO, 3/3 known rows and a 1/3 combined filter match; prior V7 recoverable and existing registry/navigation retained. No source acquisition or full-market claim. Continue exact TA/DP native compatibility, canonical source/tenant authority and actual admitted AMC query; F4/AMC-003 remain OPEN, DP WAL HOLD unchanged.
