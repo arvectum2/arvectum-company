@@ -165,6 +165,17 @@ def _verify_store(s,q,v,by):
 def _projection(row,state):
     _,v,_,o,_,by,export=row
     return {"state":state,"observed_at_utc":o.isoformat(),"coverage":{"verified":sum(r["status"]=="VERIFIED" for r in by.values()),"pending":sum(r["status"]=="PENDING" for r in by.values()),"missing":sum(r["status"]=="MISSING" for r in by.values()),"documents":v["coverage"]["documents"]},"archive":export}
+def _attempt_state(status,last,now,hnames):
+    require(type(status) is dict and set(status)=={"schema","observed_at_utc","status","current_market_complete"}
+            and status["schema"]=="tender.dtr-soap-shadow-attempt/1" and status["current_market_complete"] is False
+            and type(status["status"]) is str and re.fullmatch("[A-Z_]{2,64}",status["status"]))
+    ts=utc(status["observed_at_utc"],now)
+    # A receipt from another attempt, or from before terminal publication,
+    # cannot corroborate that terminal as the latest successful attempt.
+    return "OBSERVED" if (now<END and "HOLD" not in hnames and "STOP" not in hnames
+        and status["status"] in ("PASS","NO_WORK") and status["status"]==last[1]["status"]
+        and last[4]<=ts and now-last[3]<=timedelta(minutes=45)
+        and now-ts<=timedelta(minutes=45)) else "DATED_ONLY"
 _ERRORS=(OSError,ValueError,TypeError,KeyError,OverflowError,RecursionError,AttributeError)
 def read_finite(policy,now):
     """Read only the approved producer. A known dated anchor never becomes live."""
@@ -190,9 +201,8 @@ def read_finite(policy,now):
             old_started=started;last=row
         require(s.read(h/'latest.json')==last[0])
         _verify_store(s,q,last[1],last[5])
-        status=decode(s.read(h/'attempt-status.json'));ts=utc(status["observed_at_utc"],now)
-        require(status["schema"]=="tender.dtr-soap-shadow-attempt/1" and status["current_market_complete"] is False)
-        hnames=s.names(h);state="OBSERVED" if (now<END and "HOLD" not in hnames and "STOP" not in hnames and status["status"] in ("PASS","NO_WORK") and last[3]<=ts and now-last[3]<=timedelta(minutes=45) and now-ts<=timedelta(minutes=45)) else "DATED_ONLY"
+        status=decode(s.read(h/'attempt-status.json'))
+        state=_attempt_state(status,last,now,s.names(h))
         s.stable()
         return _projection(last,state)
     except _ERRORS:return fallback

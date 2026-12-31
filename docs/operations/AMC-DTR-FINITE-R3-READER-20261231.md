@@ -58,3 +58,10 @@ The civil closure advances at UTC midnight January 1, while the
 admitted cell scope remains December 29–30 and cutoff January 2 UTC.
 Cross-midnight fixtures include the MSK-only midnight, UTC midnight,
 forged civil dates, unchanged denominator, and cutoff rejection.
+
+F02/F03: exact attempt receipt schema/field set, timestamp at or after
+the last terminal publication and matching successful terminal status
+are required for a fresh observation; a valid later failed or mismatched
+attempt is dated-only. The finite block owns its observation status;
+the legacy archive's generic attempt warning remains in its collapsed
+historical detail and is not repeated against verified finite evidence.

@@ -56,6 +56,21 @@ class Finite(unittest.TestCase):
                     with self.assertRaises(ValueError):f._coverage(forged,at)
                 else:
                     with self.assertRaises(ValueError):f._coverage(v,at)
+    def test_attempt_exact_binding_publication_and_status(self):
+        observed=NOW-timedelta(minutes=10);published=NOW-timedelta(minutes=5)
+        last=(b"",{"status":"PASS"},observed,observed,published)
+        ok={"schema":"tender.dtr-soap-shadow-attempt/1","current_market_complete":False,
+            "status":"PASS","observed_at_utc":published.isoformat()}
+        self.assertEqual(f._attempt_state(ok,last,NOW,[]),"OBSERVED")
+        for q in (dict(ok,observed_at_utc=(published-timedelta(seconds=1)).isoformat()),
+                  dict(ok,status="NO_WORK"),dict(ok,status="HOLD")):
+            self.assertEqual(f._attempt_state(q,last,NOW,[]),"DATED_ONLY")
+        for marker in ("HOLD","STOP"):
+            self.assertEqual(f._attempt_state(ok,last,NOW,[marker]),"DATED_ONLY")
+        self.assertEqual(f._attempt_state(ok,last,NOW+timedelta(hours=1),[]),"DATED_ONLY")
+        for q in (dict(ok,unexpected=True),dict(ok,current_market_complete=True),dict(ok,status=True),
+                  dict(ok,observed_at_utc=(NOW+timedelta(seconds=1)).isoformat())):
+            with self.assertRaises(ValueError):f._attempt_state(q,last,NOW,[])
     def test_private_snapshot_and_drift(self):
         with tempfile.TemporaryDirectory() as temp:
             p=Path(temp).resolve();p.chmod(0o700)
@@ -98,6 +113,9 @@ class Finite(unittest.TestCase):
         html=render_tender_sections(dtr_finite=finite,dtr_active_export=archive,now=T)
         self.assertIn("2/16 групп",html);self.assertIn("Не весь рынок",html);self.assertIn("Предыдущий архивный срез",html)
         self.assertIn("Synthetic service",html)
+        current,legacy=html.split("Предыдущий архивный срез",1)
+        self.assertNotIn("Последняя попытка публикации",current)
+        self.assertIn("Последняя попытка публикации",legacy)
         old=render_tender_sections(dtr_finite=finite,dtr_active_export=archive,now=T+timedelta(hours=1))
         self.assertIn("новый результат не подтверждён",old)
         q=copy.deepcopy(finite);q["coverage"]["verified"]=16

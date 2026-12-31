@@ -419,7 +419,7 @@ def _daily_preview(v,rows,now):
         'Не является отправленным уведомлением или проверкой текущего статуса ЕИС.</p></details>')
 
 
-def _active_archive_html(value,now,shadow_status=None):
+def _active_archive_html(value,now,shadow_status=None,*,show_archive_operator_status=True):
     # An immutable source slice is never promoted into whole-market or live
     # legal-status confirmation. Known expired dates disappear, while unknown
     # deadlines/prices remain explicitly separate review rows.
@@ -468,7 +468,7 @@ def _active_archive_html(value,now,shadow_status=None):
             if row["revision_holds"]:t+=" Не разрешены версии извещений: "+str(row["revision_holds"])+"."
         coverage.append(t)
     if expired:coverage.append("Не показаны карточки с истёкшим указанным сроком: "+str(expired)+".")
-    return _archive_operator_status(v,now,shadow_status)+_daily_preview(v,eligible,now)+summary+body," ".join(coverage)
+    return (_archive_operator_status(v,now,shadow_status) if show_archive_operator_status else "")+_daily_preview(v,eligible,now)+summary+body," ".join(coverage)
 
 
 def _shadow_diagnostic(v,archive,now):
@@ -529,7 +529,7 @@ def render_tender_sections(*,dtr_receipt=None,sibur_shortlist=None,soap_scope=No
             stamp=_fmt(_clock(dtr_finite["observed_at_utc"]))
             req(_clock(dtr_finite["observed_at_utc"])<=now and dtr_finite["archive"]["observed_at_utc"]==dtr_finite["observed_at_utc"])
             observed=dtr_finite["state"]=="OBSERVED" and now-_clock(dtr_finite["observed_at_utc"])<=timedelta(minutes=45)
-            main,diag=_active_archive_html(dtr_finite["archive"],now)
+            main,diag=_active_archive_html(dtr_finite["archive"],now,show_archive_operator_status=False)
             status=("Проверенный архивный охват" if observed else "Последний датированный архивный охват; новый результат не подтверждён")
             status+=f": {c['verified']}/16 групп, {c['pending']} в обработке, {c['missing']} без подтверждения; {c['documents']} XML. {stamp}. Не весь рынок. Подборка ниже включает более широкую проверенную архивную историю."
             auto='<p class="amc-tender-status">'+esc(status)+'</p>'+main+'<details class="amc-tender-diagnostics"><summary>Предыдущий архивный срез</summary>'+auto+'</details>'
