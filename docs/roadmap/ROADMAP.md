@@ -234,3 +234,8 @@ Owner-approved planning scope: MC-T010–MC-T021 (all OPEN) in [existing Mission
 ## 31.12.2026 — AMC V7 owner interface
 
 [Independent actual V7 acceptance](../operations/AMC-DTR-FINITE-R3-READER-20261231.md#actual-v7-owner-interface-acceptance--31-december-2026-154642-msk), 15:46:42 MSK: portal-only native switch PASS; 23 project source index targets, concise DTR dated/partial observation, owner GET 5×200, expected 400/direct 403. Sionika/AWM navigation, previous V6 rollback and metadata preserved. No database/provider writes, no formal task closure or fresh market completeness inferred. The separate analysis-card summary remains source-only; future coherent release and normal live verification are distinct actions.
+
+
+## 31.12.2026 — AMC unified procurement search (OPEN)
+
+[AMC-003 spec](../../specs/003-amc-procurement-search-ux/spec.md) · [plan](../../specs/003-amc-procurement-search-ux/plan.md) · [tasks](../../specs/003-amc-procurement-search-ux/tasks.md). Reuse TA-013/014/015/016 and Data Platform source contracts. One passive admitted corpus; Arvectum/Sionika and custom saved filters; private participation separate, no extra registry/crawler, truthful coverage and three-tenant ACL gate. Existing V7 dated observation is not the common search. All AMC-003 tasks/criteria OPEN, no change to MC traceability checklist or existing acceptance marks.

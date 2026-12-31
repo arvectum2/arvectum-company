@@ -116,3 +116,8 @@ runs with errors and rendered both as incomplete. No automatic market
 card or completeness claim is inferred from backend status. This patch
 requires the coordinated producer/consumer rollout and independent
 acceptance; neither live service nor status input was replaced.
+
+
+## Owner direction 31.12.2026 — common procurement search, separate private participation
+
+[AMC-003 Spec Kit](../../specs/003-amc-procurement-search-ux/spec.md) extends the existing owner view with one authorized corpus search and the existing “Мои закупки” registry. It reuses TA-013/014/015/016 and DP consumer contracts, not another collector or database. Saved Arvectum/Sionika and personal filters are views over the admitted corpus, not acquisition limits; private commercial/owner data and all facets/search/cache/export remain scoped by ACL. Current V7 evidence and source/coverage constraints remain authoritative. This is a design for a distinct missing UI slice, not an operational market-search claim or permission to update production.
