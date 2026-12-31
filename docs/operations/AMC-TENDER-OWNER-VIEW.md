@@ -17,3 +17,7 @@ SIBUR coverage nor shortlist proves open whole-market or GEH coverage.
 This pure renderer does not access the network or database, trigger any
 collector, or submit anything. The parent private AMC owner endpoint and
 source refresh publisher are separate deployment actions. No change to AWM.
+
+## Owner direction 31.12.2026 — common procurement search, separate private participation
+
+[AMC-003 Spec Kit](../../specs/003-amc-procurement-search-ux/spec.md) extends the existing owner view with one authorized corpus search and the existing “Мои закупки” registry. It reuses TA-013/014/015/016 and DP consumer contracts, not another collector or database. Saved Arvectum/Sionika and personal filters are views over the admitted corpus, not acquisition limits; private commercial/owner data and all facets/search/cache/export remain scoped by ACL. Current V7 evidence and source/coverage constraints remain authoritative. This is a design for a distinct missing UI slice, not an operational market-search claim or permission to update production.

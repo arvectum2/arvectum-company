@@ -233,3 +233,7 @@ Owner-approved planning scope: MC-T010–MC-T021 (all OPEN) in [existing Mission
 ## 16. 2026-12-31 — последовательное исполнение экосистемного аудита
 
 [Spec004](../../specs/004-ecosystem-execution-sequence/spec.md) / [plan](../../specs/004-ecosystem-execution-sequence/plan.md) / [gate map](../../specs/004-ecosystem-execution-sequence/tasks.md) — управляющее дополнение к AEC-001 и существующим native project specs по поручению владельца. F0–F6: source/provenance → параллельная диагностика reuse и infrastructure → bounded source/runtime reconciliation → TA/DP/AMC → named consumers → operational/recovery/paid evidence. AWM P0 не ждёт рефакторинга. Не второй task ledger, не закрытие формальных задач, не разрешение на runtime deployment/merge.
+
+## 31.12.2026 — AMC unified procurement search (OPEN)
+
+[AMC-003 spec](../../specs/003-amc-procurement-search-ux/spec.md) · [plan](../../specs/003-amc-procurement-search-ux/plan.md) · [tasks](../../specs/003-amc-procurement-search-ux/tasks.md). Reuse TA-013/014/015/016 and Data Platform source contracts. One passive admitted corpus; Arvectum/Sionika and custom saved filters; private participation separate, no extra registry/crawler, truthful coverage and three-tenant ACL gate. Existing V7 dated observation is not the common search. All AMC-003 tasks/criteria OPEN, no change to MC traceability checklist or existing acceptance marks.
