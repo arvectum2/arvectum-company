@@ -49,3 +49,11 @@ Action order: finish targeted F0 gaps for selected consumer → F1/F2 bounded te
 - Infra docs `e6169e3d3c88608bf6e6d3f71f192920ca1a9dc3` independent HOLD on wording only: actual CLI check/plan/releases capabilities distinct from four approved-target actions. Correction and source-only observation adapter underway; no tool install or profile-policy activation. Beelink reconnect requested; Air/Windows offline, no current version evidence.
 
 Next: preserve exact source/active runtime distinction; independent review of the particular Infra correction, then record result. No source main or runtime changes from this checkpoint.
+
+## 31.12 — F2 corrective source checkpoint (append-only)
+
+- Infra documentation correction `d06df462` / tree `87effd8d` independent GO, mirrored ancestor: CLI actual check/plan/releases capabilities separated from approved-target actions. Earlier wording HOLD addressed, not operational profile adoption.
+- Infra selected-observation comparator `28cd65a6246e97ebea50e5665cf1055160dc2245` / tree `2d62a0a5e0ef4ba04fc8cf740ed2e07a0fe34b99` independently SOURCE GO, local/GH/GV exact; 45/45 normal and optimized, plus 12 adversarial optimized cases. Existing schema1 compatibility, exact scope/identity; candidate target UNKNOWN, approved target checks PASS/DRIFT/EXCEPTION only with valid evidence. No install, lock, profile policy, native authority or production change.
+- Existing SDK normal/optimized proof receipt `d5060951…` supplements the prior checkpoint; no new run or separate reuse framework implied.
+
+Next F2 task: complete authorized host census and source observations for actual selected runtime. Actual producer T009 OPEN; Beelink reconnect pending, Air/Windows offline. Preserve candidate/approved/runtime distinction and existing T003/T004 decisions. No F0–F6 gate or native task closure; public main and runtime unchanged.
