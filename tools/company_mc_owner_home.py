@@ -79,7 +79,7 @@ def _tender_sections(tender_inputs,now,dtr_finite=None):
     return render_tender_sections(now=now,dtr_finite=dtr_finite,**tender_inputs)
 
 
-def render_amc_home(projection,awm_url=None,*,tender_inputs=None,project_watch=None,pilot_status=None,roadmap_tasks=None,roadmap_unavailable=False,dtr_finite=None,repository_presence=None,repository_presence_unavailable=False,calculator_archive=None,calculator_archive_unavailable=False,now):
+def render_amc_home(projection,awm_url=None,*,tender_inputs=None,project_watch=None,pilot_status=None,roadmap_tasks=None,roadmap_unavailable=False,dtr_finite=None,expanded_watch=None,repository_presence=None,repository_presence_unavailable=False,p1_summary=None,private_canonical=None,canonical_enabled=False,calculator_archive=None,calculator_archive_unavailable=False,now):
     """Compose a scriptless private AMC page; networking/auth belongs to serving."""
     if type(now) is not datetime or now.utcoffset() is None:
         raise ValueError("explicit aware clock required")
@@ -101,6 +101,10 @@ def render_amc_home(projection,awm_url=None,*,tender_inputs=None,project_watch=N
     elif roadmap_unavailable:
         roadmap_section='<section id="amc-roadmap" class="amc-panel"><h2>Дорожная карта AMC</h2><p class="amc-muted">Датированный источник задач не подтверждён.</p></section>'
         nav_roadmap='<a href="#amc-roadmap">Задачи AMC</a>'
+    expanded_section=""
+    if expanded_watch is not None:
+        from tools.company_mc_owner_watch43_view import render_expanded_view
+        expanded_section=render_expanded_view(expanded_watch,tick)
     repository_section=repository_css=""
     if type(repository_presence_unavailable) is not bool or (repository_presence_unavailable and repository_presence is not None):
         raise ValueError("invalid repository observation state")
@@ -109,6 +113,16 @@ def render_amc_home(projection,awm_url=None,*,tender_inputs=None,project_watch=N
         repository_section=render_repositories(repository_presence,projection,tick,calculator_archive=calculator_archive,calculator_archive_unavailable=calculator_archive_unavailable);repository_css=CSS
     elif repository_presence_unavailable:
         repository_section='<section id="amc-repository-presence" class="amc-panel"><h2>Репозитории</h2><p class="amc-muted">Датированная сверка связей с репозиториями не подтверждена. Это не означает, что репозитории отсутствуют.</p></section>'
+    p1_section=p1_css=""
+    if p1_summary is not None:
+        from tools.company_mc_owner_p1_view import render_summary,CSS
+        p1_section=render_summary(p1_summary,tick);p1_css=CSS
+    canonical_section=canonical_css=""
+    if type(canonical_enabled) is not bool or (private_canonical is not None and not canonical_enabled):
+        raise ValueError("invalid private canonical observation state")
+    if canonical_enabled:
+        from tools.company_mc_owner_private_canonical_view import render_summary as render_canonical,CSS
+        canonical_section=render_canonical(private_canonical,tick,p1_summary);canonical_css=CSS
     nav_awm=('<a href="'+html.escape(url,quote=True)+'">AWM ↗</a>' if url else '<a href="#awm">AWM</a>')
     tiles=''.join('<article class="amc-tile"><h2>'+caption+'</h2><div class="amc-big">'+str(projection[key])+'</div></article>'
               for key,caption in (("projects","Проекты"),("dated_primary_projects","Датированные первичные сверки"),
@@ -143,7 +157,7 @@ def render_amc_home(projection,awm_url=None,*,tender_inputs=None,project_watch=N
     return ('<!doctype html><html lang="ru"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
             '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'">'
-            '<title>Arvectum Mission Control · Кабинет владельца</title><style>'+_PAGE_CSS+_PROJECT_CSS+roadmap_css+repository_css+'</style>'
+            '<title>Arvectum Mission Control · Кабинет владельца</title><style>'+_PAGE_CSS+_PROJECT_CSS+roadmap_css+repository_css+p1_css+canonical_css+'</style>'
             '</head><body><header id="amc-home"><p class="amc-eyebrow">Arvectum Mission Control</p>'
             '<h1>Кабинет владельца</h1><p class="amc-subtitle">Проекты, обслуживание сайтов и закупки в одной точке входа.</p>'
             '<p class="amc-meta">Страница сформирована: <time datetime="'+attr+'">'+displayed+'</time>. Это не время обновления источников.</p>'
@@ -152,7 +166,7 @@ def render_amc_home(projection,awm_url=None,*,tender_inputs=None,project_watch=N
             '<a class="amc-up" href="#amc-home">↑ Наверх</a></nav>'
             '<main><section class="amc-summary" aria-label="Сводка источников проектов">'+tiles+'</section>'
             '<p class="amc-facts">'+html.escape(project_note)+'</p>'
-            +local_note+ projects+repository_section+roadmap_section+
+            +local_note+ projects+repository_section+expanded_section+p1_section+canonical_section+roadmap_section+
             '<section id="awm" class="amc-panel"><h2>AWM · Обслуживание сайтов</h2>'
             '<p>Отдельная рабочая панель мониторинга, резервного копирования и исполнения договоров. В AMC ведёт ссылка, состояние проверяйте в AWM.</p>'
             +awm_link+'</section>'+tender_sections+

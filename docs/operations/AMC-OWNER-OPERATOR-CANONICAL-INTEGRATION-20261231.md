@@ -89,3 +89,65 @@ home and server runtime wrappers differ from both source histories; exact
 current live configuration/pins and producer state still require separate
 admission before a future release. No wholesale merge, live update or
 completion claim is made. The accepted V7 operator-only package is separate.
+
+## 31 December — actual V7 and completed project dependency source reconciliation
+
+The separate exact V7 interface switch completed at 15:46:42 MSK and
+independent operational readback returned GO (receipt SHA-256
+`9be19b86062cd82c5b154313e6a5e2cd9c9c169ae4a3f0e99a92b5906acbd95e`;
+see the V7 evidence checkpoint `fa225ca3a0be88fe15950ab3357dfa2a506bb4b2`).
+This supersedes the earlier pending status, not the source-only status of
+this integration branch. V7 includes the project index and compact dated
+DTR; it does not deploy the analysis executive summary or this reconciliation.
+
+The remaining ten modules of the 17-module dependency census were compared
+by digest against the existing live base and exact committed Company local
+main `5a241ab58435698a59957a9dfdc3889e646724c5`. All ten are byte-identical
+source equivalents; none was copied from private runtime storage. Their
+transitive local module dependencies were already exact. The last-source
+commits and SHA-256 are recorded below.
+
+| Module | Last source commit | Exact live/Git SHA-256 |
+|---|---|---|
+| `company_mc_owner_watch43_view` | `413cb955910ca06e6f98df59c4bf9c0d45c4d459` | `ae1399684c3346d11d969c9315d7c142dce87dd7647536f007289ed7cf571c8b` |
+| `company_mc_owner_p1_view` | `373e780066dee6b7274b79aa0efcce459311535c` | `88867c9a9b091b2b7faea120a22436598ef5f66bc9b0d767e914ab1b693e63fd` |
+| `company_mc_owner_private_canonical_view` | `f39e736c91193eef0c5b9e9c4f73307b768fc907` | `10e0157c6dd23fde8473b2f0f4f79184d08b7dfe462d9287337f1854ac865852` |
+| `company_mc_expanded_watch_review` | `81c2e3ede61000050795187612b4999ebaf2b008` | `301a19aaaf273d67b48d8b82c254ebeaec046c2606c39feff7d7ecab1c1365e4` |
+| `company_mc_owner_watch43` | `384363acf5e899664f2f6ade8f7081036d0c6336` | `7f7b85d9dafa150d0530acae5f0de204b080e95229121141284ac3d52a7190c7` |
+| `company_mc_p1_local_source_read` | `90d5600939c6a45d7de3bd57a8df83604ccdf577` | `bccbda03ac9fe21f0b6ed13ebdc33f23b702ee8b8dd05d2f83e24e3929f511ee` |
+| `company_mc_p1_owner_summary` | `0d9079fcacf46503e8876ad5b92cd22132888359` | `421dfceb636c41196fa7289d912d7413225c7b07df31f61a482962070570b170` |
+| `company_mc_private_canonical_summary` | `dde0498b0deef3b008e16a0dea78a91e8e20b318` | `16bd227bd6ff347d6ea1ac9510979e85f8701ff10125b13b57702e7423d5937d` |
+| `company_mc_watch_pair` | `3a0605a77e5d2365b7b62b4b35858004bb94ab9a` | `f3b7e7439d0dcb02964b12295d477fbcdc9ed85672b59eb0dd3a98b7272bc661` |
+| `source_watch_scope_r2` | `81c2e3ede61000050795187612b4999ebaf2b008` | `761299ddab82e3acd5f1f6adaed5ad2f2064954b28d8407594a39018378e55c0` |
+
+The common source branch now contains all 17 compared project view/dependency
+modules. Only the already committed optional fixed-file read-side/home
+sections were reconciled for expanded watch, P1 and private canonical
+observations. Existing finite DTR, registry/analysis, review/batch endpoints,
+authentication and exact config pin validation were preserved. The existing
+public-source addendum remains a **proposal only** with exact SHA-256
+`e3292a6ff9017879e6b228e21c1ee41f2b0655eba1945069ace0b4eb2e0e937a`;
+this source import does not admit it or grant any collector authority.
+No private policy, native source root, held receipt, credentials or live
+configuration is committed. Although the unchanged library modules contain
+existing producer/publication functions, no new call, job, route, schedule,
+source access or provider operation is enabled by this reconciliation.
+
+CPython 3.15.3: 117 relevant tests normally and 117 under `-O` PASS, including
+43 original exact-source dependency tests and a new combined synthetic owner
+read-side test (verified pair and private dated projection, absent P1,
+finite DTR and project index/Sionika/AWM preserved; tampered pins degrade
+without false totals). The producer functions were exercised only on isolated
+synthetic fixtures; no live data or jobs touched.
+
+Release blockers remaining: the exact active home/server composition and
+runtime launcher adaptations (finite/Sionika and service authority) still
+need one canonical release-level reconciliation, protected config/metadata
+preimage admission and independent actual owner acceptance. The source
+modules present here do not prove that production producer/collector or
+private canonical evidence is current, nor do they close any milestone.
+Local main and mirrored main remain untouched and diverge from this source
+integration; a wholesale main merge would discard independently admitted
+finite/read/write paths. Do not enable or reconfigure collection as part of
+this source reconciliation. A future release must use one coherent source
+composition, with exact protected inputs and reversible authorized switch.
