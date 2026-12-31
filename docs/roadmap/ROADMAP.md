@@ -229,3 +229,7 @@ Owner-approved planning scope: MC-T010–MC-T021 (all OPEN) in [existing Mission
 ## 15. 2026-12-31 — обзор экосистемы (review candidate, no promotion)
 
 [Аудит портфеля, источников и зависимостей](../operations/ECOSYSTEM-PORTFOLIO-AUDIT-2026-12-31.md): сводка для существующих AC-405/407 и MC-T001/T010–T021, не новый реестр/очередь/roadmap. Сохраняются действующие Strategy 2.0, PORT001–008, AWM P0, TA/AMC P1, ARC continuity и consumer-driven DP/OS; 23 AMC review identities отделены от governed portfolio и actual acceptance. Нативные проекты и датированные source/operational evidence остаются первичными. Ни один статус/грант/бюджет/допуск не изменён этим proposal.
+
+## 16. 2026-12-31 — последовательное исполнение экосистемного аудита
+
+[Spec004](../../specs/004-ecosystem-execution-sequence/spec.md) / [plan](../../specs/004-ecosystem-execution-sequence/plan.md) / [gate map](../../specs/004-ecosystem-execution-sequence/tasks.md) — управляющее дополнение к AEC-001 и существующим native project specs по поручению владельца. F0–F6: source/provenance → параллельная диагностика reuse и infrastructure → bounded source/runtime reconciliation → TA/DP/AMC → named consumers → operational/recovery/paid evidence. AWM P0 не ждёт рефакторинга. Не второй task ledger, не закрытие формальных задач, не разрешение на runtime deployment/merge.
