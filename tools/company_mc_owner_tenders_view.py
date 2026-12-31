@@ -495,7 +495,7 @@ def _shadow_diagnostic(v,archive,now):
     return status,text+" Это не общая выдача рынка."
 
 
-def render_tender_sections(*,dtr_receipt=None,sibur_shortlist=None,soap_scope=None,arvectum_manual=None,sionika_combined=None,dtr_active_export=None,dtr_shadow_status=None,geh_shortlist=None,dtr_partial_attempt=None,now):
+def render_tender_sections(*,dtr_receipt=None,sibur_shortlist=None,soap_scope=None,arvectum_manual=None,sionika_combined=None,dtr_active_export=None,dtr_shadow_status=None,geh_shortlist=None,dtr_partial_attempt=None,dtr_finite=None,now):
     """Pure parent view. No collector, network, eligibility, or market inference."""
     req(type(now) is datetime and now.utcoffset() is not None)
     now=now.astimezone(timezone.utc)
@@ -521,6 +521,21 @@ def render_tender_sections(*,dtr_receipt=None,sibur_shortlist=None,soap_scope=No
             auto,active_diagnostic=_active_archive_html(dtr_active_export,now,shadow)
         except (ValueError,KeyError,TypeError,OverflowError,AttributeError):
             active_diagnostic="Срез архива не подтверждён."
+    if dtr_finite is not None:
+        try:
+            req(type(dtr_finite) is dict and dtr_finite["state"] in ("OBSERVED","DATED_ONLY"))
+            c=dtr_finite["coverage"]
+            req(set(c)=={"verified","pending","missing","documents"} and all(type(x) is int and x>=0 for x in c.values()) and c["verified"]+c["pending"]+c["missing"]==16)
+            stamp=_fmt(_clock(dtr_finite["observed_at_utc"]))
+            req(_clock(dtr_finite["observed_at_utc"])<=now and dtr_finite["archive"]["observed_at_utc"]==dtr_finite["observed_at_utc"])
+            observed=dtr_finite["state"]=="OBSERVED" and now-_clock(dtr_finite["observed_at_utc"])<=timedelta(minutes=45)
+            main,diag=_active_archive_html(dtr_finite["archive"],now)
+            status=("Проверенный архивный охват" if observed else "Последний датированный архивный охват; новый результат не подтверждён")
+            status+=f": {c['verified']}/16 групп, {c['pending']} в обработке, {c['missing']} без подтверждения; {c['documents']} XML. {stamp}. Не весь рынок. Подборка ниже включает более широкую проверенную архивную историю."
+            auto='<p class="amc-tender-status">'+esc(status)+'</p>'+main+'<details class="amc-tender-diagnostics"><summary>Предыдущий архивный срез</summary>'+auto+'</details>'
+            active_diagnostic=diag
+        except (ValueError,KeyError,TypeError,OverflowError,AttributeError):
+            auto='<p class="amc-tender-status">Текущий групповой архивный поиск не подтверждён. Сохранён прежний датированный срез.</p>'+auto
     dtr=_diagnostic(_dtr,dtr_receipt,now)
     partial=""
     if dtr_partial_attempt is not None:

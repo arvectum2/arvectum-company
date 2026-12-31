@@ -36,7 +36,7 @@ def _state(s):
 
 
 def read_fixed_bytes(directory,name,pin=None):
-    req(name in ("owner-amc-config.json","owner-amc-projects.json","owner-amc-tenders.json","owner-amc-project-watch.json","owner-amc-project-current.json","owner-amc-project-pilot-policy.json","owner-amc-roadmap-policy.json","owner-amc-roadmap-board.md","owner-amc-roadmap-ledger.json","owner-amc-roadmap-receipt.json","owner-amc-roadmap-projection.json"))
+    req(name in ("owner-amc-config.json","owner-amc-projects.json","owner-amc-tenders.json","owner-amc-project-watch.json","owner-amc-project-current.json","owner-amc-project-pilot-policy.json","owner-amc-roadmap-policy.json","owner-amc-roadmap-board.md","owner-amc-roadmap-ledger.json","owner-amc-roadmap-receipt.json","owner-amc-roadmap-projection.json","owner-amc-dtr-finite-policy.json"))
     req(pin is None or _digest(pin))
     p=Path(directory)
     req(p.is_absolute() and p.resolve(strict=True)==p)
@@ -66,9 +66,9 @@ def read_fixed(directory,name,pin=None):
 
 def config_from(directory):
     c=read_fixed(directory,"owner-amc-config.json")
-    req(type(c) is dict and _CONFIG_KEYS<=set(c)<=_CONFIG_KEYS|{"project_pilot_policy_sha256","project_roadmap_policy_sha256"} and c["schema"]=="company.mc.owner-server-config/1"
+    req(type(c) is dict and _CONFIG_KEYS<=set(c)<=_CONFIG_KEYS|{"project_pilot_policy_sha256","project_roadmap_policy_sha256","dtr_finite_policy_sha256"} and c["schema"]=="company.mc.owner-server-config/1"
         and _digest(c["owner_login_sha256"]) and _digest(c["project_sha256"]))
-    for key in ("project_pilot_policy_sha256","project_roadmap_policy_sha256"):
+    for key in ("project_pilot_policy_sha256","project_roadmap_policy_sha256","dtr_finite_policy_sha256"):
         if key in c:req(_digest(c[key]))
     req(type(c["host"]) is str and re.fullmatch(
         r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.ts\.net:[0-9]{1,5}",c["host"]))
@@ -134,8 +134,16 @@ def read_owner_body(config,now):
             roadmap_unavailable=False
         except (OSError,ValueError,TypeError,KeyError,UnicodeError,OverflowError,RecursionError,AttributeError):
             pass
+    finite=None
+    if "dtr_finite_policy_sha256" in config:
+        from tools.company_mc_dtr_finite import read_finite
+        finite={"state":"UNAVAILABLE"}
+        try:
+            finite=read_finite(read_fixed(directory,"owner-amc-dtr-finite-policy.json",config["dtr_finite_policy_sha256"]),now)
+        except (OSError,ValueError,TypeError,KeyError,UnicodeError,OverflowError,RecursionError,AttributeError):
+            pass
     return render_amc_home(p,config["awm_child_url"],tender_inputs=inputs,project_watch=project_watch,pilot_status=pilot_status,
-                           roadmap_tasks=roadmap,roadmap_unavailable=roadmap_unavailable,now=now).encode("utf-8")
+                           roadmap_tasks=roadmap,roadmap_unavailable=roadmap_unavailable,dtr_finite=finite,now=now).encode("utf-8")
 
 
 def handler_for(config,registry_service=None,analysis_service=None,tender_approval_service=None,tender_batch_approval_service=None):
