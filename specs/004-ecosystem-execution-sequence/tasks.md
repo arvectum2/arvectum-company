@@ -39,3 +39,13 @@ This is an ordered map, not a duplicate ledger. F0–F6 IDs identify coordinatio
 4. Joint F1/F2: choose one proven small source reconciliation in F3; no product runtime change until its own exact approved gate and rollback.
 
 Action order: finish targeted F0 gaps for selected consumer → F1/F2 bounded tests → F3 only for exact accepted slice → later native gate. A HOLD must state exact prerequisite and responsible lane; don't invent fallback or duplicate observers. A change affecting multiple products belongs to its existing native owners, with one coordination checkpoint linking producer/consumer evidence. Do not count these rows alongside product task totals.
+
+## 31.12 — independent source checkpoint (append-only)
+
+- Spec004 planning itself independently GO; no F0–F6 transition or native task closure.
+- TA `de744f2678cfcf1e42160699c2078b06cc83f7cf` exact source independently GO: 5/5 each normal/-O plus 1,008 differential cases each. No live/provider requests or deployment.
+- AWM `d5338c3b5fc52a73a3dd880cdab297bdf39f01f9` exact source independently GO: 13/13 and 40 equivalence vectors each normal/-O, four actual call guards. No production backup/crawl or rollout.
+- Existing SDK mock reuse: native Python0.4.1 + JS0.3 and source Python0.5 + same JS0.3, 10/10 each normal/-O, exact comparator `4ec71043b3072e670180e710777ad1b9aaed6172ce904135f136d161d71d9278`. Scoped offline equivalence only, no live API, upgrade, ROI or tenant/security claim.
+- Infra docs `e6169e3d3c88608bf6e6d3f71f192920ca1a9dc3` independent HOLD on wording only: actual CLI check/plan/releases capabilities distinct from four approved-target actions. Correction and source-only observation adapter underway; no tool install or profile-policy activation. Beelink reconnect requested; Air/Windows offline, no current version evidence.
+
+Next: preserve exact source/active runtime distinction; independent review of the particular Infra correction, then record result. No source main or runtime changes from this checkpoint.
