@@ -42,3 +42,7 @@ F0 initial source baseline is dated, not current runtime approval. AEC001 histor
 5. Stop a slice on unknown source/tenant, drift/conflicting authority, failed negative or regression, unavailable decrypt/restore/rollback, native approval denial, no measurable need, altered control/contract. HOLD with exact blocker, preserve work, continue unrelated valid slice. Roll back using exact approved preimage only if safe and separately authorized, never replay blind.
 
 No destructive cleanup, no duplicate copy, no model quota claim without measurement, no live polling or new schedule from this specification. Release and retirement gates are product-specific, not an effect of completing F1/F2.
+
+## 31.12 — owner sequencing for F2
+
+Mac mini is the first staged reference environment. Finish its source/installed/actual selected identity, explicit candidate/approved version matrix, consumer compatibility and exact exception decisions before reproducing justified targets on Beelink and MacBook Air. Owner deferred these other hosts; Windows remains offline. Do not extend scope, activate profile policy or infer a three-host baseline from one device. F0/F1 work accepted to source-only scope and F2 initial source evidence are available; F0–F6 remain OPEN. Existing Infra evidence and spec lanes own the matrix and observation contract, no new registry. Separately owner-approved five CLI lock targets are source-only; artifact/rollback qualification is distinct. AWM P0 continuity still outranks modernization.
