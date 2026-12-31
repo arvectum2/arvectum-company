@@ -229,10 +229,10 @@ separately. Unknown/stale never false zero.
 | AWM | main `f755fba2`, accepted operator integration branch `00063d3` (local/GH/GV, not main); 117/178 formal | Actual owner requests 16:03 and provider/DIPI pair 17:43 independently GO, 5 sites including 4 contracts. DIPI 20/256, files+DB pending; natural GMZ/MRC/KCSON 01.01 pending. Restic three empty, KCSON 5 historical; GMZ F01 source `87cb36f` GO only. SLA/monthly/independent copies/recovery remain. TA win→explicit AWM_PREPARE draft, service operations AWM, AMC readside. |
 | TA | main `dfa65110` verified both remotes; current native `41d24ddf` PG19 schema133 gen9, accepted `8211301c` not deployed; Docker `89d4bb43` API/worker older 17.10 contour, DB binding compatibility UNKNOWN | Literal 16 spec task boards 21/154 checked, 133 open; 015 1/7 old 145-field v1.1 vs actual v1.2/175, 016 0/15 despite partial owner service. 120 procurement/4 contract count dated, not refreshed here. Actual DTR DATED_ARCHIVE_ONLY 77/78 27–29.12 as-of29.12 03:09Z, 44 10/14, 223 4/6, one match limited, STOPPED_OWNER_OR_REVIEW. Separate R4 inactive stage 4/16 1 pending11 missing1312 docs, no registration. Full ordinary-chat E2E not proven. |
 | Data Platform | main `34447d4` parity; DP actual reusable acquisition/extraction/index/search process, no full passive catalog | TA domain authority and DP generic index/source custody only. Passive architecture doc branches TA `fd3f328`, AMC003 `f3ac6e1`, DP `0b2598c` source-only. No new database or profile-driven second collector; country coverage requires exact official admitted source throughput+retention, not just bigger quotas. |
-| Sionika Sales (outside AMC23) | local `822c6a2` one docs commit ahead of GH/GV `e05995e8` | SS002→003→005/006→007→009/010 buyer/CRM distinct private source/lifecycle; earlier PG16 prototype migration, current PG19 goal / runtime/backup/DB binding UNKNOWN. SS004 T005/006 open. Propose owner review/admission of distinct project/source scope; no automatic 24th row, no peer tenant leakage or duplicate procurement corpus. |
+| Sionika Sales (outside AMC23) | local `822c6a2` one docs commit ahead of GH/GV `e05995e8` | SS002→003→005/006→007→009/010 buyer/CRM distinct private source/lifecycle; earlier PG16 prototype migration, current PG19 goal / runtime/backup/DB binding UNKNOWN. Spec004 PostgreSQL / SS-007A T005/006 open; SS-004 competence is Spec002 (ends at T005). Propose owner review/admission of distinct project/source scope; no automatic 24th row, no peer tenant leakage or duplicate procurement corpus. |
 | DealForge / Балтика | Deal repo GH/GV `e3848ee` four source/SpecKit/CI/docs ahead of local `a4ec754`; Baltic distinct case branch | scaffolding/rights S0 gate, actual ROI/rights/deployment not established. Buyer RFQ/savings distinct TA supplier-side, DP reuse readside. |
 | Compliance | `fce41cc` source parity | Static/CLI/synthetic/own-site smoke only. EG004b2 real domains + independent penetration test public NO-GO; AC02/03 open. DP generic adapter not compliance authority, old billing architecture vs DP roadmap explicitly excludes commerce. |
-| Corporate Site | local `98a5c217`, actual GH/GV main `eca91f0b1a99b7d669ca9dc4188068220dcc92ce`, static+PHP REG | Own 148-file backup/AV and isolated restore evidence; DB/source-prod parity/off-device unknown (actual remote heads verified separately). |
+| Corporate Site | local `98a5c217`, actual GH/GV main `eca91f0b1a99b7d669ca9dc4188068220dcc92ce`, static+PHP REG | Own 148-file backup/AV and isolated restore evidence. Dated 30.12 encrypted Beelink off-device pair and 148/148 returned-file independent GO (AWM docs/evidence/AWM-RESTORE-OFFDEVICE-2026-12-30.md); not full service/DB/RPO proof. Current plain generation restore NOT_VERIFIED; automatic/current off-device and owner-independent restore not verified; source-prod parity unknown (actual remote heads verified separately). |
 | Музей Хлеба / musbread | local `e1504385`, origin tracking `d1995dc` ahead5, GV tracking `4550749`; actual both remotes `c3634aea730efa5d396b62717e3dbf3d8528c5a3`; dirty431 incl untracked | 325 roadmap atoms: 85 checked-not-verified/118 partial/122 open. Signed obligation dated7.12, actual receipt/acceptance/payment not established. Read contract/operations and customer acceptance before further coding; no claim of breach. Client project distinct from Pavlovsk GMZ AWM. Both Git histories/work preserved. |
 | Brand Identity | Company design branch local design `67025526cca8d5b1bc7d4a1a39ea945a7f4f580b` +27 vs actual GH/GV design `f7e88be6a696f1bde99f9c4e28995fa0d3d47fb`, four untracked, no local main | BR05+ incomplete, preserve private asset/approved version linkage; Company design workstream, no separate commercial node. |
 
@@ -325,12 +325,16 @@ Company: strategy / obligations / finance / governance / decisions
            └── OS neutral governed execution/records/audit (only admitted scope)
 
 Public or tenant-entitled providers → DP/TA exact source scope/corpus
-  → local profile/qualification/typed register → AMC read-only aggregate
+  → local profile/qualification/typed register → AMC corpus readside aggregate
   ↑ source permits and separate evidence                       ↑ AWM monitoring
   │                                                             │
   └───────── ARC / Infrastructure / ARP / Skills support ──────┘
               shared operational support, not universal hard business dependencies
 ```
+
+AMC corpus aggregate is read-only for the passive corpus; the existing
+typed owner registry writes remain available through the TA service layer,
+with its existing authority and audit.
 
 Sionika Sales buyer/CRM scope remains a distinct private tenant contour;
 shared public source metadata only when admitted and separate owner
