@@ -112,6 +112,17 @@ class RegistryUI(unittest.TestCase):
         self.assertEqual(self.service.reads,reads);self.assertEqual(self.service.calls,[])
         html=R.render_registry(self.service.snapshot(),b"x"*32,__import__("datetime").datetime.now(__import__("datetime").timezone.utc),analysis_enabled=True)
         self.assertIn('href="/registry/analysis?deal_id=id-a"',html)
+    def test_referrer_policy_for_owner_mutation_forms_only(self):
+        h,_=self.req()
+        self.assertEqual(h["Referrer-Policy"],"same-origin")
+        self.assertIn("form-action 'self'",h["Content-Security-Policy"])
+        with patch.object(S,"read_owner_body",return_value=b"<main></main>"):
+            h,_=self.req(path="/")
+            self.assertEqual(h["Referrer-Policy"],"no-referrer")
+        h,_=self.req(auth=False)
+        self.assertEqual(h["Referrer-Policy"],"no-referrer")
+        self.assertEqual(self.req("POST",origin=False,body=b"x")[0]["code"],403)
+        self.assertEqual(self.service.calls,[])
     def test_auth_origin_csrf_and_expired_or_duplicate_no_mutation(self):
         h,_=self.req(auth=False);self.assertEqual(h["code"],403);self.assertEqual(self.service.reads,0)
         f=self.form("tender","CREATE");v=dict(title="Тест",buyer="Тест",source="",law="UNKNOWN",reported_procedure_id="",service_kind="UNKNOWN",lot_id="",source_url="",reported_eis_url="",reported_etp_url="",nmc="",notes="",complaint_status="")

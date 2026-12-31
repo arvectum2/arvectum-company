@@ -10,7 +10,7 @@ from tools.company_mc_owner_home import render_amc_home, _awm_link
 _LIMIT=131072
 _CONFIG_KEYS={"schema","host","owner_login_sha256","listen_port","data_directory",
              "project_sha256","awm_child_url"}
-_TENDER_KEYS={"dtr_receipt","sibur_shortlist","soap_scope","arvectum_manual","sionika_combined","dtr_active_export","dtr_shadow_status","geh_shortlist"}
+_TENDER_KEYS={"dtr_receipt","sibur_shortlist","soap_scope","arvectum_manual","sionika_combined","dtr_active_export","dtr_shadow_status","geh_shortlist","dtr_partial_attempt"}
 _CSP="default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
 
@@ -36,7 +36,7 @@ def _state(s):
 
 
 def read_fixed_bytes(directory,name,pin=None):
-    req(name in ("owner-amc-config.json","owner-amc-projects.json","owner-amc-tenders.json","owner-amc-project-watch.json","owner-amc-project-current.json","owner-amc-project-pilot-policy.json","owner-amc-roadmap-policy.json","owner-amc-roadmap-board.md","owner-amc-roadmap-ledger.json","owner-amc-roadmap-receipt.json","owner-amc-roadmap-projection.json"))
+    req(name in ("owner-amc-config.json","owner-amc-projects.json","owner-amc-tenders.json","owner-amc-project-watch.json","owner-amc-project-current.json","owner-amc-project-pilot-policy.json","owner-amc-roadmap-policy.json","owner-amc-roadmap-board.md","owner-amc-roadmap-ledger.json","owner-amc-roadmap-receipt.json","owner-amc-roadmap-projection.json","owner-amc-dtr-finite-policy.json","owner-amc-dtr-scoped-policy.json","owner-amc-dtr-scoped-original.json","owner-amc-dtr-scoped-continuation.json","owner-amc-watch43-policy.json","owner-amc-watch43-baseline.json","owner-amc-watch43-addendum.json","owner-amc-p1-view-policy.json","owner-amc-p1-policy.json","owner-amc-p1-summary.json","owner-amc-private-canonical-summary.json","owner-amc-repository-presence.json","owner-amc-calculator-archive-summary.json"))
     req(pin is None or _digest(pin))
     p=Path(directory)
     req(p.is_absolute() and p.resolve(strict=True)==p)
@@ -64,11 +64,11 @@ def read_fixed(directory,name,pin=None):
     return json.loads(read_fixed_bytes(directory,name,pin).decode("utf-8"),object_pairs_hook=_unique,parse_constant=_bad)
 
 
-def config_from(directory):
-    c=read_fixed(directory,"owner-amc-config.json")
-    req(type(c) is dict and _CONFIG_KEYS<=set(c)<=_CONFIG_KEYS|{"project_pilot_policy_sha256","project_roadmap_policy_sha256"} and c["schema"]=="company.mc.owner-server-config/1"
+def config_from(directory,pin=None):
+    c=read_fixed(directory,"owner-amc-config.json",pin)
+    req(type(c) is dict and _CONFIG_KEYS<=set(c)<=_CONFIG_KEYS|{"project_pilot_policy_sha256","project_roadmap_policy_sha256","dtr_finite_policy_sha256","dtr_scoped_policy_sha256","project_watch43_policy_sha256","project_p1_view_policy_sha256","project_private_canonical_sha256","project_repository_presence_sha256","project_calculator_archive_sha256"} and c["schema"]=="company.mc.owner-server-config/1"
         and _digest(c["owner_login_sha256"]) and _digest(c["project_sha256"]))
-    for key in ("project_pilot_policy_sha256","project_roadmap_policy_sha256"):
+    for key in ("project_pilot_policy_sha256","project_roadmap_policy_sha256","dtr_finite_policy_sha256","dtr_scoped_policy_sha256","project_watch43_policy_sha256","project_p1_view_policy_sha256","project_private_canonical_sha256","project_repository_presence_sha256","project_calculator_archive_sha256"):
         if key in c:req(_digest(c[key]))
     req(type(c["host"]) is str and re.fullmatch(
         r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.ts\.net:[0-9]{1,5}",c["host"]))
@@ -98,7 +98,8 @@ def read_owner_body(config,now):
         when=datetime.fromisoformat(t["generated_at_utc"])
         req(type(t["generated_at_utc"]) is str and t["generated_at_utc"].endswith(("Z","+00:00")) and when<=now
             and type(t["inputs"]) is dict and set(t["inputs"])<=_TENDER_KEYS)
-        inputs=t["inputs"]
+        # A cached partial projection is not independent receipt authority.
+        inputs={k:v for k,v in t["inputs"].items() if k!="dtr_partial_attempt"}
     except (OSError,ValueError,TypeError,KeyError,UnicodeError,OverflowError,RecursionError):
         pass
     pilot_status=None
@@ -134,11 +135,75 @@ def read_owner_body(config,now):
             roadmap_unavailable=False
         except (OSError,ValueError,TypeError,KeyError,UnicodeError,OverflowError,RecursionError,AttributeError):
             pass
+    expanded_watch=None
+    if "project_watch43_policy_sha256" in config:
+        from tools.company_mc_owner_watch43_view import validate_policy,read_expanded_view,unavailable
+        expanded_watch=unavailable()
+        try:
+            policy=validate_policy(read_fixed(directory,"owner-amc-watch43-policy.json",config["project_watch43_policy_sha256"]))
+            base_raw=read_fixed_bytes(directory,"owner-amc-watch43-baseline.json",policy["baseline_sha256"])
+            add_raw=read_fixed_bytes(directory,"owner-amc-watch43-addendum.json",policy["addendum_sha256"])
+            expanded_watch=read_expanded_view(policy,base_raw,add_raw,now)
+        except (OSError,ValueError,TypeError,KeyError,UnicodeError,OverflowError,RecursionError,AttributeError):
+            pass
+    repository_presence=None;repository_presence_unavailable="project_repository_presence_sha256" in config
+    if repository_presence_unavailable:
+        from tools.company_mc_owner_repository_presence import validate
+        try:
+            raw=read_fixed(directory,"owner-amc-repository-presence.json",config["project_repository_presence_sha256"])
+            repository_presence=validate(raw,p,now);repository_presence_unavailable=False
+        except (OSError,ValueError,TypeError,KeyError,UnicodeError,OverflowError,RecursionError,AttributeError):
+            pass
+    p1_summary=None
+    if "project_p1_view_policy_sha256" in config:
+        from tools.company_mc_owner_p1_view import validate_policy as p1_policy,read_verified_display as p1_verify,unavailable as p1_unavailable
+        p1_summary=p1_unavailable()
+        try:
+            policy=p1_policy(read_fixed(directory,"owner-amc-p1-view-policy.json",config["project_p1_view_policy_sha256"]))
+            raw_policy=read_fixed_bytes(directory,"owner-amc-p1-policy.json",policy["source_policy_sha256"])
+            p1_summary=p1_verify(read_fixed(directory,"owner-amc-p1-summary.json"),policy,raw_policy,now)
+        except (OSError,ValueError,TypeError,KeyError,UnicodeError,OverflowError,RecursionError,AttributeError):
+            pass
+    private_canonical=None;canonical_enabled="project_private_canonical_sha256" in config
+    if canonical_enabled:
+        from tools.company_mc_owner_private_canonical_view import validate as canonical_validate
+        try:
+            private_canonical=canonical_validate(read_fixed(directory,"owner-amc-private-canonical-summary.json",config["project_private_canonical_sha256"]),now)
+        except (OSError,ValueError,TypeError,KeyError,UnicodeError,OverflowError,RecursionError,AttributeError):
+            pass
+    calculator_archive=None;calculator_archive_unavailable="project_calculator_archive_sha256" in config
+    if calculator_archive_unavailable and repository_presence is not None:
+        from tools.company_mc_owner_calculator_archive import validate as calculator_validate,LABEL
+        try:
+            v=calculator_validate(read_fixed(directory,"owner-amc-calculator-archive-summary.json",config["project_calculator_archive_sha256"]),now)
+            link=next(r for r in repository_presence["rows"] if r["label"]==LABEL)
+            req(link["repository_presence"]=="CONFIRMED_PRESENT" and link["source_basis"]=="HELD_REFERENCE")
+            calculator_archive=v;calculator_archive_unavailable=False
+        except (OSError,ValueError,TypeError,KeyError,UnicodeError,OverflowError,RecursionError,AttributeError,StopIteration):
+            pass
+    finite=None
+    if "dtr_finite_policy_sha256" in config:
+        from tools.company_mc_dtr_finite import read_finite
+        finite={"state":"UNAVAILABLE"}
+        try:
+            finite=read_finite(read_fixed(directory,"owner-amc-dtr-finite-policy.json",config["dtr_finite_policy_sha256"]),now)
+        except (OSError,ValueError,TypeError,KeyError,UnicodeError,OverflowError,RecursionError,AttributeError):
+            pass
+    partial=None
+    if "dtr_scoped_policy_sha256" in config:
+        from tools.company_mc_dtr_scoped_read import read_scoped_policy,POLICY
+        partial={}
+        try:
+            partial=read_scoped_policy(read_fixed(directory,POLICY,config["dtr_scoped_policy_sha256"]),
+                lambda name,pin:read_fixed_bytes(directory,name,pin),(inputs or {}).get("dtr_active_export"),now)
+        except (OSError,ValueError,TypeError,KeyError,UnicodeError,OverflowError,RecursionError,AttributeError):
+            pass
     return render_amc_home(p,config["awm_child_url"],tender_inputs=inputs,project_watch=project_watch,pilot_status=pilot_status,
-                           roadmap_tasks=roadmap,roadmap_unavailable=roadmap_unavailable,now=now).encode("utf-8")
+                           roadmap_tasks=roadmap,roadmap_unavailable=roadmap_unavailable,dtr_finite=finite,dtr_partial_attempt=partial,expanded_watch=expanded_watch,
+                           repository_presence=repository_presence,repository_presence_unavailable=repository_presence_unavailable,p1_summary=p1_summary,private_canonical=private_canonical,canonical_enabled=canonical_enabled,calculator_archive=calculator_archive,calculator_archive_unavailable=calculator_archive_unavailable,now=now).encode("utf-8")
 
 
-def handler_for(config,registry_service=None,analysis_service=None,tender_approval_service=None):
+def handler_for(config,registry_service=None,analysis_service=None,tender_approval_service=None,tender_batch_approval_service=None):
     """Authenticate exact private proxy identity before any source access."""
     # Optional explicit embedding boundary only. CLI cannot configure a writer.
     registry_secret=os.urandom(32) if registry_service is not None else None
@@ -157,6 +222,15 @@ def handler_for(config,registry_service=None,analysis_service=None,tender_approv
             and tender_approval_service.binding.owner_identity_sha256==config["owner_login_sha256"]==registry_service.binding.owner_identity_sha256
             and tender_approval_service.binding.actor_id==registry_service.binding.actor_id)
     approval_secret=os.urandom(32) if tender_approval_service is not None else None
+    # Candidate optional composition only; no CLI/default/live launcher enables it.
+    if tender_batch_approval_service is not None:
+        from tools.company_mc_owner_tender_batch_service import OwnerBatchApprovalService
+        req(type(tender_batch_approval_service) is OwnerBatchApprovalService
+            and tender_approval_service is not None
+            and tender_batch_approval_service.port is tender_approval_service
+            and tender_batch_approval_service.binding==tender_approval_service.binding
+            and tender_batch_approval_service.registry_port is registry_service.tenders
+            and tender_batch_approval_service.host==config["host"])
     def mutation_view(service):
         if getattr(service,"protected_mutations_required",False) is not True:return None
         from tools.company_mc_owner_mutation_policy import MutationPolicyView
@@ -179,7 +253,7 @@ def handler_for(config,registry_service=None,analysis_service=None,tender_approv
             self.send_header("Cache-Control","no-store")
             self.send_header("X-Content-Type-Options","nosniff")
             self.send_header("X-Frame-Options","DENY")
-            self.send_header("Referrer-Policy","no-referrer")
+            self.send_header("Referrer-Policy","same-origin" if registry else "no-referrer")
             self.send_header("Content-Security-Policy",_CSP.replace("form-action 'none'","form-action 'self'") if registry else _CSP)
             if redirect:self.send_header("Location","/registry")
             if location is not None:self.send_header("Location",location)
@@ -187,6 +261,18 @@ def handler_for(config,registry_service=None,analysis_service=None,tender_approv
             if self.command!="HEAD":self.wfile.write(body)
         def do_GET(self):
             if not authorized(self.headers,config):return self.reply(403,b"Owner access required")
+            if tender_batch_approval_service is not None and (self.path=="/tender-approvals/batch" or self.path.startswith("/tender-approvals/batch?")):
+                from tools.company_mc_owner_tender_batch_service import parse_batch_query
+                from tools.company_mc_owner_tender_approvals import ApprovalFormError
+                try:action,value=parse_batch_query(self.path.partition("?")[2])
+                except (ApprovalFormError,ValueError,TypeError):return self.reply(400,"Неверный точный набор подтверждений.".encode(),registry=True)
+                if self.command=="HEAD":return self.reply(200,b"",kind="text/html; charset=utf-8",registry=True)
+                try:
+                    if action=="REVIEW":code,body=200,tender_batch_approval_service.prepare(value)
+                    else:code,body=tender_batch_approval_service.status(value)
+                    return self.reply(code,body.encode(),"text/html; charset=utf-8",registry=True)
+                except (OSError,ValueError,KeyError,TypeError,AttributeError,RuntimeError,OverflowError,RecursionError):
+                    return self.reply(409,"Точный пакет недоступен. Проверьте исходные ID; выполнение не запущено.".encode(),registry=True)
             if tender_approval_service is not None and (self.path=="/tender-approvals" or self.path.startswith("/tender-approvals?")):
                 from tools.company_mc_owner_tender_approvals import (parse_review_query,render_lookup,render_review,
                      validate_review,verified_context,ApprovalFormError)
@@ -250,7 +336,8 @@ def handler_for(config,registry_service=None,analysis_service=None,tender_approv
             if not authorized(self.headers,config):return self.reply(403,b"Owner access required")
             is_analysis=self.path=="/registry/analysis" and analysis_service is not None
             is_approval=self.path=="/tender-approvals" and tender_approval_service is not None
-            if self.path!="/registry" and not is_analysis and not is_approval:return self.reply(405,b"Read only")
+            is_batch=self.path=="/tender-approvals/batch" and tender_batch_approval_service is not None
+            if self.path!="/registry" and not is_analysis and not is_approval and not is_batch:return self.reply(405,b"Read only")
             # Browser-origin and CSRF checks before any mutation/service call.
             if self.headers.get_all("Origin",[])!=["https://"+config["host"]]:return self.reply(403,b"Origin required")
             if self.headers.get_all("Transfer-Encoding",[]):return self.reply(400,b"Invalid request")
@@ -266,6 +353,17 @@ def handler_for(config,registry_service=None,analysis_service=None,tender_approv
                 self.connection.settimeout(5)
                 body=self.rfile.read(length)
                 req(len(body)==length)
+                if is_batch:
+                    from tools.company_mc_owner_tender_approvals import ApprovalFormError
+                    try:
+                        code,response=tender_batch_approval_service.submit(body,
+                            host_headers=self.headers.get_all("Host",[]),origin_headers=self.headers.get_all("Origin",[]),
+                            method=self.command,path=self.path,content_type=ct[0])
+                        return self.reply(code,response.encode(),"text/html; charset=utf-8",registry=True)
+                    except ApprovalFormError:
+                        return self.reply(409,"Пакет не подтверждён. Проверьте исходный статус; не повторяйте вслепую.".encode(),registry=True)
+                    except (OSError,ValueError,KeyError,TypeError,AttributeError,RuntimeError,OverflowError,RecursionError):
+                        return self.reply(409,"Состояние пакета не удостоверено. Проверьте статус; не повторяйте вслепую.".encode(),registry=True)
                 if is_approval:
                     from tools.company_mc_owner_tender_approvals import (parse_approval_form,verified_context,
                         validate_approved,render_approved,ApprovalFormError)

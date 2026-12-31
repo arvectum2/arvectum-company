@@ -225,3 +225,23 @@ Workspace First remains an internal interface direction, subordinate to current 
 ## 14. 2026-12-18 — Mission Control roadmap unification
 
 Owner-approved planning scope: MC-T010–MC-T021 (all OPEN) in [existing Mission Control Spec Kit](../../specs/001-mission-control-roadmap-traceability/tasks.md), with [requirements](../../specs/001-mission-control-roadmap-traceability/spec.md), [plan](../../specs/001-mission-control-roadmap-traceability/plan.md) and [traceability ledger](../../specs/001-mission-control-roadmap-traceability/traceability.json). Unify all project roadmaps, deterministic status and dependency validation, existing Collector integration, portfolio traffic light and independent acceptance. Preserve AWM P0, project ownership, history and existing admission gates. Planning approval is not implementation or deployment approval.
+
+## 31.12.2026 — AMC finite procurement read-side observation
+
+[Independent actual V6 acceptance](../operations/AMC-DTR-FINITE-R3-READER-20261231.md#actual-v6-acceptance--31-december-2026-121301-msk), 12:13:01 MSK: owner GET 5×200, expected validation 400 and direct 403; live automatic archive observation 3/16 verified, 2 pending, 11 missing; 1,308 XML. Sionika and prior history retained. This is a narrow operational result in the procurement capability, not whole-market coverage, legal eligibility, a registry write, or a strategic/MC task closure; M5/M6 evidence and existing task markers are unchanged. Next: natural verified receipts within the admitted finite scope; explicit dated fallback otherwise.
+
+## 31.12.2026 — AMC project-source review navigation candidate
+
+[Source-only owner view](../operations/AMC-OWNER-PROJECT-SOURCE-REVIEW-20261231.md): compact 23-project source-review grouping with exact detail anchors and separated fresh, historical, unconfirmed and delegated observations. MC-T019 remains OPEN; no inferred readiness/closure, no production change. Independent source review and separately approved paired owner UI publication remain required.
+
+## 15. 2026-12-31 — обзор экосистемы (review candidate, no promotion)
+
+[Аудит портфеля, источников и зависимостей](../operations/ECOSYSTEM-PORTFOLIO-AUDIT-2026-12-31.md): сводка для существующих AC-405/407 и MC-T001/T010–T021, не новый реестр/очередь/roadmap. Сохраняются действующие Strategy 2.0, PORT001–008, AWM P0, TA/AMC P1, ARC continuity и consumer-driven DP/OS; 23 AMC review identities отделены от governed portfolio и actual acceptance. Нативные проекты и датированные source/operational evidence остаются первичными. Ни один статус/грант/бюджет/допуск не изменён этим proposal.
+
+## 16. 2026-12-31 — последовательное исполнение экосистемного аудита
+
+[Spec004](../../specs/004-ecosystem-execution-sequence/spec.md) / [plan](../../specs/004-ecosystem-execution-sequence/plan.md) / [gate map](../../specs/004-ecosystem-execution-sequence/tasks.md) — управляющее дополнение к AEC-001 и существующим native project specs по поручению владельца. F0–F6: source/provenance → параллельная диагностика reuse и infrastructure → bounded source/runtime reconciliation → TA/DP/AMC → named consumers → operational/recovery/paid evidence. AWM P0 не ждёт рефакторинга. Не второй task ledger, не закрытие формальных задач, не разрешение на runtime deployment/merge.
+
+## 31.12.2026 — AMC unified procurement search (OPEN)
+
+[AMC-003 spec](../../specs/003-amc-procurement-search-ux/spec.md) · [plan](../../specs/003-amc-procurement-search-ux/plan.md) · [tasks](../../specs/003-amc-procurement-search-ux/tasks.md). Reuse TA-013/014/015/016 and Data Platform source contracts. One passive admitted corpus; Arvectum/Sionika and custom saved filters; private participation separate, no extra registry/crawler, truthful coverage and three-tenant ACL gate. Existing V7 dated observation is not the common search. All AMC-003 tasks/criteria OPEN, no change to MC traceability checklist or existing acceptance marks.

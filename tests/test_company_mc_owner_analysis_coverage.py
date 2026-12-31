@@ -68,6 +68,50 @@ class CoverageTests(unittest.TestCase):
         self.assertIn("Рекомендация (не решение владельца)",top);self.assertIn("Это не означает отсутствие рисков",top)
         self.assertNotIn('0.00 RUB',top.replace('60000.00 RUB',''));self.assertNotIn('REQUEST_AWM_PREPARE',top)
 
+    def test_executive_summary_distinguishes_unknown_review_scope_and_verification(self):
+        ids=("scope.cms","delivery.mode","scope.period_end","economics.direct_cost",
+             "decision.next_action","economics.recommended_offer","economics.payment_days",
+             "economics.advance","economics.application_security","economics.performance_security",
+             "backup.required","decision.profile_match","decision.risk_level")
+        specs=tuple(A.FieldSpec(fid,fid,"Условия","TEXT",True) for fid in ids)
+        proof=A.Coverage("REVIEWED_NOT_FOUND","a"*64,NOW.isoformat(),"QUALIFIED_DOCUMENT_PACKET",(E,))
+        found=replace(proof,state="REVIEWED_FOUND")
+        direct=A.Provenance("DIRECT_DOCUMENT_STATEMENT","BOUND","UNVERIFIED","UNRECORDED")
+        checked=replace(KNOWN,origin="DECLARED",verification="VERIFIED",review_required=False)
+        unchecked=replace(checked,review_required=True)
+        pending=A.Coverage("REVIEW_PENDING",scope="NONE")
+        condition=replace(proof,state="QUALIFIED_CONDITION_FOUND",condition_summary="Сумма определяется в договоре")
+        def field(fid,o=UNKNOWN,c=None,p=None):
+            return A.FieldValue(fid,None,(),None,o,coverage=c,provenance=p)
+        fields=(field(ids[0],c=proof),field(ids[1],c=A.Coverage("NOT_REVIEWED")),
+            field(ids[2]),field(ids[3],c=A.Coverage("SOURCE_UNAVAILABLE",scope="EXTERNAL_SOURCE_REQUIRED")),
+            field(ids[4],c=pending),field(ids[6],c=condition),field(ids[7],checked,found,direct),
+            field(ids[8],unchecked,found,direct),field(ids[9],A.Observation("CONFLICT")),
+            field(ids[10],A.Observation("NOT_APPLICABLE")),field(ids[11],A.Observation("KNOWN","Подходит","OWNER")),field(ids[12]))
+        h=A.render_card(A.AnalysisCard("fixture-exec-coverage","Fixture","",0,fields),specs,b"x"*32,NOW)
+        top=h.split('<section class="card"><h2>Кратко о закупке</h2>',1)[1].split("</section>",1)[0]
+        def row(label):
+            return top.split("<dt>"+label+"</dt>",1)[1].split("</dd>",1)[0]
+        self.assertIn("В проверенной документации не найдено",row("CMS"))
+        self.assertIn("Ещё не проверено",row("Формат работы"))
+        self.assertIn("Проверка не зафиксирована",row("Окончание работ"))
+        self.assertIn("Расчёт не зафиксирован",row("Прямые расходы"))
+        self.assertIn("Источник недоступен",row("Прямые расходы"))
+        self.assertIn("Проверка ожидается",row("Рекомендуемый шаг"))
+        self.assertIn("Проверка не зафиксирована",row("Рекомендуемая цена (расчёт)"))
+        self.assertIn("Условие найдено, значение не установлено",row("Оплата, срок"))
+        self.assertIn("Указано в документации · сверено",row("Аванс"))
+        self.assertIn("Указано в документации",row("Обеспечение заявки"))
+        self.assertNotIn("сверено",row("Обеспечение заявки"))
+        self.assertIn("Противоречие",row("Обеспечение договора"))
+        self.assertIn("Не применяется",row("Резервное копирование"))
+        self.assertIn("Ручная запись",row("Соответствие профилю"))
+        self.assertNotIn("сверено",row("Соответствие профилю"))
+        self.assertNotIn(NOW.isoformat(),top);self.assertNotIn("a"*64,top)
+        self.assertIn("Сумма определяется в договоре",h.split("</section>",1)[1])
+        self.assertIn("Учтено полей анализа: 12",h)
+        self.assertIn("Дополнительные пустые поля для заполнения: 1",h)
+
     def test_explicit_provenance_does_not_promote_verification(self):
         c=A.Coverage("REVIEWED_FOUND","a"*64,NOW.isoformat(),"QUALIFIED_DOCUMENT_PACKET",(E,))
         p=A.Provenance("DIRECT_DOCUMENT_STATEMENT","BOUND","UNVERIFIED","UNRECORDED")
