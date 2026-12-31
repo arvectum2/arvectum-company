@@ -36,7 +36,7 @@ def _state(s):
 
 
 def read_fixed_bytes(directory,name,pin=None):
-    req(name in ("owner-amc-config.json","owner-amc-projects.json","owner-amc-tenders.json","owner-amc-project-watch.json","owner-amc-project-current.json","owner-amc-project-pilot-policy.json","owner-amc-roadmap-policy.json","owner-amc-roadmap-board.md","owner-amc-roadmap-ledger.json","owner-amc-roadmap-receipt.json","owner-amc-roadmap-projection.json","owner-amc-dtr-finite-policy.json","owner-amc-watch43-policy.json","owner-amc-watch43-baseline.json","owner-amc-watch43-addendum.json","owner-amc-p1-view-policy.json","owner-amc-p1-policy.json","owner-amc-p1-summary.json","owner-amc-private-canonical-summary.json","owner-amc-repository-presence.json","owner-amc-calculator-archive-summary.json"))
+    req(name in ("owner-amc-config.json","owner-amc-projects.json","owner-amc-tenders.json","owner-amc-project-watch.json","owner-amc-project-current.json","owner-amc-project-pilot-policy.json","owner-amc-roadmap-policy.json","owner-amc-roadmap-board.md","owner-amc-roadmap-ledger.json","owner-amc-roadmap-receipt.json","owner-amc-roadmap-projection.json","owner-amc-dtr-finite-policy.json","owner-amc-dtr-scoped-policy.json","owner-amc-dtr-scoped-original.json","owner-amc-dtr-scoped-continuation.json","owner-amc-watch43-policy.json","owner-amc-watch43-baseline.json","owner-amc-watch43-addendum.json","owner-amc-p1-view-policy.json","owner-amc-p1-policy.json","owner-amc-p1-summary.json","owner-amc-private-canonical-summary.json","owner-amc-repository-presence.json","owner-amc-calculator-archive-summary.json"))
     req(pin is None or _digest(pin))
     p=Path(directory)
     req(p.is_absolute() and p.resolve(strict=True)==p)
@@ -64,11 +64,11 @@ def read_fixed(directory,name,pin=None):
     return json.loads(read_fixed_bytes(directory,name,pin).decode("utf-8"),object_pairs_hook=_unique,parse_constant=_bad)
 
 
-def config_from(directory):
-    c=read_fixed(directory,"owner-amc-config.json")
-    req(type(c) is dict and _CONFIG_KEYS<=set(c)<=_CONFIG_KEYS|{"project_pilot_policy_sha256","project_roadmap_policy_sha256","dtr_finite_policy_sha256","project_watch43_policy_sha256","project_p1_view_policy_sha256","project_private_canonical_sha256","project_repository_presence_sha256","project_calculator_archive_sha256"} and c["schema"]=="company.mc.owner-server-config/1"
+def config_from(directory,pin=None):
+    c=read_fixed(directory,"owner-amc-config.json",pin)
+    req(type(c) is dict and _CONFIG_KEYS<=set(c)<=_CONFIG_KEYS|{"project_pilot_policy_sha256","project_roadmap_policy_sha256","dtr_finite_policy_sha256","dtr_scoped_policy_sha256","project_watch43_policy_sha256","project_p1_view_policy_sha256","project_private_canonical_sha256","project_repository_presence_sha256","project_calculator_archive_sha256"} and c["schema"]=="company.mc.owner-server-config/1"
         and _digest(c["owner_login_sha256"]) and _digest(c["project_sha256"]))
-    for key in ("project_pilot_policy_sha256","project_roadmap_policy_sha256","dtr_finite_policy_sha256","project_watch43_policy_sha256","project_p1_view_policy_sha256","project_private_canonical_sha256","project_repository_presence_sha256","project_calculator_archive_sha256"):
+    for key in ("project_pilot_policy_sha256","project_roadmap_policy_sha256","dtr_finite_policy_sha256","dtr_scoped_policy_sha256","project_watch43_policy_sha256","project_p1_view_policy_sha256","project_private_canonical_sha256","project_repository_presence_sha256","project_calculator_archive_sha256"):
         if key in c:req(_digest(c[key]))
     req(type(c["host"]) is str and re.fullmatch(
         r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.ts\.net:[0-9]{1,5}",c["host"]))
@@ -98,7 +98,8 @@ def read_owner_body(config,now):
         when=datetime.fromisoformat(t["generated_at_utc"])
         req(type(t["generated_at_utc"]) is str and t["generated_at_utc"].endswith(("Z","+00:00")) and when<=now
             and type(t["inputs"]) is dict and set(t["inputs"])<=_TENDER_KEYS)
-        inputs=t["inputs"]
+        # A cached partial projection is not independent receipt authority.
+        inputs={k:v for k,v in t["inputs"].items() if k!="dtr_partial_attempt"}
     except (OSError,ValueError,TypeError,KeyError,UnicodeError,OverflowError,RecursionError):
         pass
     pilot_status=None
@@ -188,8 +189,17 @@ def read_owner_body(config,now):
             finite=read_finite(read_fixed(directory,"owner-amc-dtr-finite-policy.json",config["dtr_finite_policy_sha256"]),now)
         except (OSError,ValueError,TypeError,KeyError,UnicodeError,OverflowError,RecursionError,AttributeError):
             pass
+    partial=None
+    if "dtr_scoped_policy_sha256" in config:
+        from tools.company_mc_dtr_scoped_read import read_scoped_policy,POLICY
+        partial={}
+        try:
+            partial=read_scoped_policy(read_fixed(directory,POLICY,config["dtr_scoped_policy_sha256"]),
+                lambda name,pin:read_fixed_bytes(directory,name,pin),(inputs or {}).get("dtr_active_export"),now)
+        except (OSError,ValueError,TypeError,KeyError,UnicodeError,OverflowError,RecursionError,AttributeError):
+            pass
     return render_amc_home(p,config["awm_child_url"],tender_inputs=inputs,project_watch=project_watch,pilot_status=pilot_status,
-                           roadmap_tasks=roadmap,roadmap_unavailable=roadmap_unavailable,dtr_finite=finite,expanded_watch=expanded_watch,
+                           roadmap_tasks=roadmap,roadmap_unavailable=roadmap_unavailable,dtr_finite=finite,dtr_partial_attempt=partial,expanded_watch=expanded_watch,
                            repository_presence=repository_presence,repository_presence_unavailable=repository_presence_unavailable,p1_summary=p1_summary,private_canonical=private_canonical,canonical_enabled=canonical_enabled,calculator_archive=calculator_archive,calculator_archive_unavailable=calculator_archive_unavailable,now=now).encode("utf-8")
 
 

@@ -1,0 +1,62 @@
+"""Native admission boundary fixture; no real database, approval or provider."""
+from datetime import datetime,timezone
+from email.message import Message
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+import hashlib,io,tempfile,unittest
+from dataclasses import replace
+from tests.test_company_mc_owner_sources_view import fixture,build,wire,pin
+from tools import company_mc_owner_coverage_runtime as runtime
+from tools import company_mc_owner_analysis_bridge as ab
+from tools.company_mc_owner_registry import RegistryConflict
+from tools.company_mc_owner_analysis import FieldSpec
+from tools.company_mc_owner_registry_bridge import OwnerBinding,OwnerRegistryBridge,LocalTenderPort,LocalContractPort
+from tools.company_mc_owner_tender_approvals import OwnerReviewBinding
+from tools.company_mc_owner_tender_approval_ipc import UnixTenderApprovalPort
+from tools.company_mc_owner_tender_batch_service import OwnerBatchApprovalService,BatchLedger
+from tools.company_mc_owner_tender_batch_review import WonReviewScope
+from tools.company_mc_owner_service_composition import compose_admitted_handler
+
+class CanonicalComposition(unittest.TestCase):
+    def test_native_only_config_scope_and_normal_owner_handler(self):
+        with tempfile.TemporaryDirectory() as t:
+            root=Path(t).resolve();root.chmod(0o700);data=root/'data';data.mkdir(mode=0o700);ledger=root/'ledger';ledger.mkdir(mode=0o700)
+            def put(path,raw):path.write_bytes(raw);path.chmod(0o600);return (path,pin(raw))
+            login='owner@test.invalid';digest=hashlib.sha256(login.encode()).hexdigest();actor='amc-owner:'+digest[:24];clock=lambda:datetime(2026,12,31,12,tzinfo=timezone.utc)
+            binding=OwnerBinding('arvectum',actor,digest,'Fixture');principal=SimpleNamespace(organization_id='arvectum',actor_id=actor,role='owner')
+            cfg={'schema':'company.mc.owner-server-config/1','host':'owner.test.ts.net:9446','owner_login_sha256':digest,'listen_port':18882,'data_directory':str(data),'project_sha256':put(data/'owner-amc-projects.json',wire(build(*fixture())))[1],'awm_child_url':'https://owner.test.ts.net:9445/'}
+            cfg_art=put(data/'owner-amc-config.json',wire(cfg));scope_art=put(root/'fixture-scope',b'synthetic review packet')
+            artifacts=tuple(put(root/n,n.encode()) for n in ('manifest','independent','approval','base','final','positive'))
+            argv=('/native/python','-I','-B','/native/launch.py','--serve-active',artifacts[0][1],artifacts[2][1],artifacts[1][1]);
+            e=runtime.ApprovedRegistration(501,root/(runtime.LABEL+'.plist'),'6'*64,argv,root,*[q[1] for q in artifacts],artifacts+(cfg_art,scope_art))
+            reg=runtime.CurrentRegistration(e,321,'synthetic',clock())
+            def forbidden(*a,**kw):raise RuntimeError('no native domain access in this fixture')
+            tender=LocalTenderPort(binding,principal,forbidden,object(),object(),clock,protected_mutations_required=True)
+            contracts=LocalContractPort(binding,forbidden,object(),clock);registry=OwnerRegistryBridge(binding,tender,contracts)
+            with patch.object(ab,'catalog_specs',return_value=(FieldSpec('economics.nmc','НМЦ','Экономика','MONEY'),)):
+                analysis=ab.LocalAnalysisPort(binding=binding,principal=principal,session_factory=forbidden,registry_service=SimpleNamespace(RegisterConflict=RegistryConflict),analysis_service=object(),analysis_schemas=object(),catalog=SimpleNamespace(sha256='c'*64,version='1.1.0'),catalog_raw=b'{"catalog_version":"1.1.0"}',catalog_sha='c'*64,clock=clock,protected_mutations_required=True,coverage_enabled=True,coverage_read_factory=forbidden)
+            native_binding=OwnerReviewBinding(digest,actor);approval=UnixTenderApprovalPort(binding=native_binding,socket_path=root/'absent.sock',key_path=root/'absent.key',clock=clock)
+            scope=WonReviewScope(scope_art[1],tuple((f'{n+1:064x}',f'{n+20:064x}') for n in range(4)))
+            batch=OwnerBatchApprovalService(binding=native_binding,port=approval,registry_port=tender,host=cfg['host'],ledger=BatchLedger(ledger),clock=clock,won_scope=scope)
+            kw=dict(registry=registry,analysis=analysis,approval=approval,batch=batch)
+            with patch.object(runtime.CurrentRegistration,'verify',return_value=True) as verify:
+                handler=compose_admitted_handler(data,reg,**kw);self.assertEqual(verify.call_count,2)
+                def req(path,auth=True,method='GET'):
+                    h=object.__new__(handler);h.path=path;h.command=method;h.headers=Message();h.headers['Host']=cfg['host'];h.wfile=io.BytesIO()
+                    if auth:h.headers['Tailscale-User-Login']=login
+                    st={};h.send_response=lambda code:st.update(code=code);h.send_header=lambda k,v:None;h.end_headers=lambda:None
+                    getattr(h,'do_'+method)();return st['code'],h.wfile.getvalue()
+                self.assertEqual(req('/',False)[0],403);self.assertEqual(req('/registry',False)[0],403)
+                code,body=req('/');self.assertEqual(code,200);self.assertIn(b'amc-project-review-index',body)
+                self.assertEqual(req('/registry',True,'HEAD')[0],200);self.assertEqual(req('/registry/analysis',True,'HEAD')[0],200)
+                self.assertEqual(req('/tender-approvals/batch')[0],400)
+                with self.assertRaises(runtime.RegistrationRejected):compose_admitted_handler(data,replace(reg,approved=replace(e,artifacts=artifacts+(scope_art,))),**kw)
+                with self.assertRaises(runtime.RegistrationRejected):compose_admitted_handler(data,replace(reg,approved=replace(e,artifacts=artifacts+(cfg_art,))),**kw)
+                put(cfg_art[0],wire(dict(cfg,listen_port=18883)))
+                with self.assertRaises(ValueError):compose_admitted_handler(data,reg,**kw)
+            with patch.object(runtime.CurrentRegistration,'verify',return_value=False):
+                with self.assertRaises(runtime.RegistrationRejected):compose_admitted_handler(data,reg,**kw)
+            self.assertEqual(list(ledger.iterdir()),[])
+
+if __name__=='__main__':unittest.main()

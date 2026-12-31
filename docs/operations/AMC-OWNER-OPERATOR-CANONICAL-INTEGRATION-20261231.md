@@ -151,3 +151,78 @@ integration; a wholesale main merge would discard independently admitted
 finite/read/write paths. Do not enable or reconfigure collection as part of
 this source reconciliation. A future release must use one coherent source
 composition, with exact protected inputs and reversible authorized switch.
+
+## Ordinary owner read and service composition — source-only increment
+
+The active V7 home differs from the reconciled home only in the runtime
+aliases and private scoped-progress/finite policy acquisition. The exact
+scoped progress validator is already canonical (`2a25472e037e7aa92e19e4137aa60a496bab752a26f28d7b0421c7d090f1cfc3`);
+current native registration verifier is also exact (`c0fe9432d361b5f1b104224f848271bcc4e2fc0aa8799782bcbd493933e50b70`).
+V4 batch review, page and service logic match the canonical modules apart
+from import aliases/formatting. The native registry/analysis bridge,
+approval IPC, GEH reader and project view dependencies already use the
+same source logic. The canonical analysis executive summary and registry
+workflow source remain separate from the old deployed base renderer.
+
+The canonical owner server now acquires the historical scoped pair via an
+optional **trusted configuration pin**, not from a metadata projection or
+runtime-specific copied module. The configuration hash
+`dtr_scoped_policy_sha256` admits only the fixed private file
+`owner-amc-dtr-scoped-policy.json` (`company.mc.owner-dtr-scoped-history/1`),
+whose exact fields are `schema`, `original_sha256`, `continuation_sha256`.
+The two hashes bind fixed private leaves `owner-amc-dtr-scoped-original.json`
+and `owner-amc-dtr-scoped-continuation.json`. The existing byte-custody
+reader and original chain validator require exact immutable receipts and
+matching current admitted archive identity. If not configured, the cached
+partial value is ignored; if enabled but unavailable, only an explicit
+unconfirmed diagnostic is rendered. Finite DTR remains independently
+pinned and dominates current coverage. Dated partial history and Sionika
+are preserved; no new provider call or metadata write occurs in GET.
+Neither a self-hashed metadata value nor a receipt is authorization.
+The existing source-only atomic metadata writer remains compatible; its
+dormant partial projection is not promoted to an owner authority by this
+read-side change. The mapped actual production metadata wrapper remains
+unchanged (SHA-256 `3471680773621413b1a962eff2079a0e7b04f8be6c85efbadb23809084bdda0b`).
+The canonical bounded completed Sionika observation schema remains as
+reviewed: optional validated counts are not an inference of completeness.
+
+The native service composition is now available as one normal imported
+function `compose_admitted_handler` rather than a new runtime overlay. It
+requires the existing exact `CurrentRegistration` verification twice,
+owner config admitted by exact artifact digest, already constructed canonical
+typed domain/approval/batch services, strict protected mutation mode,
+request-scoped coverage reader and the already admitted WON source packet
+pin. It delegates all existing HTTP owner/Origin/nonce checks and bound
+registry/analysis/approval/batch routing to `handler_for`. It cannot acquire
+credentials, construct a DB connection, create or approve a native request,
+grant execution authority, or start a listener. The ordinary CLI remains
+preview/read-only as before. The native gate must provide the exact config
+and WON packet as part of its admitted artifact closure; an arbitrary
+installed hash or browser input does not qualify.
+
+CPython 3.15.3: 190 tests normal +190 under `-O` PASS. New synthetic test
+exercises ordinary `python -m tools.company_mc_owner_server --config-dir`
+preview, exact immutable scoped pair stale/invalid/absent behavior, cached
+projection ignored, finite and dated history coexisting and unchanged
+Sionika; the metadata bytes are unchanged. A second synthetic composition
+test uses the real canonical service types but forbidden DB/provider calls,
+substitutes only the native registration observation and catalog fixture,
+checks owner root/registry-analysis HEAD/batch validation, direct denial,
+wrong config/scope pins fail closed, and no ledger writes. Existing actual
+route, analysis, native approval and protected-write fixtures ran too.
+These are source tests, not actual native acceptance.
+
+### Remaining exact native release gap
+
+The old sealed base admission, startup database readiness/TA and ARC
+connection identities, Positive19 historical scope/callback factory and
+metadata producer orchestration are private native launch code, not ordinary
+Company Git source equivalents. Their domain/reader/writer components exist
+in Git; their actual protected input/authority checks must be retained,
+not copied as raw private runtime scripts or replaced by a permissive new
+CLI. No `--serve-active` path or production config is enabled here. A future
+coherent exact release needs a separately reviewed native admission
+composition preserving those checks, exact config and historical WON packet
+pin closure, metadata consumer/producer preimage comparison, rollback, and
+independent actual owner acceptance. Existing V7 and metadata jobs remain
+untouched; no source-based release or roadmap closure is claimed.
