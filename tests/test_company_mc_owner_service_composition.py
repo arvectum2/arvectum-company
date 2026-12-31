@@ -26,10 +26,12 @@ class CanonicalComposition(unittest.TestCase):
             login='owner@test.invalid';digest=hashlib.sha256(login.encode()).hexdigest();actor='amc-owner:'+digest[:24];clock=lambda:datetime(2026,12,31,12,tzinfo=timezone.utc)
             binding=OwnerBinding('arvectum',actor,digest,'Fixture');principal=SimpleNamespace(organization_id='arvectum',actor_id=actor,role='owner')
             cfg={'schema':'company.mc.owner-server-config/1','host':'owner.test.ts.net:9446','owner_login_sha256':digest,'listen_port':18882,'data_directory':str(data),'project_sha256':put(data/'owner-amc-projects.json',wire(build(*fixture())))[1],'awm_child_url':'https://owner.test.ts.net:9445/'}
-            cfg_art=put(data/'owner-amc-config.json',wire(cfg));scope_art=put(root/'fixture-scope',b'synthetic review packet')
+            cfg_art=put(data/'owner-amc-config.json',wire(cfg));packet_art=put(root/'fixture-packet',b'synthetic review packet')
+            pairs=tuple((f'{n+1:064x}',f'{n+20:064x}') for n in range(4));scope_value={'schema':'amc.exact-won-scope/1','source_packet_sha256':packet_art[1],'request_preimage_pairs':[list(pair) for pair in pairs]}
+            scope_art=put(root/'WON-SCOPE-R2.json',wire(scope_value))
             artifacts=tuple(put(root/n,n.encode()) for n in ('manifest','independent','approval','base','final','positive'))
             argv=('/native/python','-I','-B','/native/launch.py','--serve-active',artifacts[0][1],artifacts[2][1],artifacts[1][1]);
-            e=runtime.ApprovedRegistration(501,root/(runtime.LABEL+'.plist'),'6'*64,argv,root,*[q[1] for q in artifacts],artifacts+(cfg_art,scope_art))
+            e=runtime.ApprovedRegistration(501,root/(runtime.LABEL+'.plist'),'6'*64,argv,root,*[q[1] for q in artifacts],artifacts+(cfg_art,packet_art,scope_art))
             reg=runtime.CurrentRegistration(e,321,'synthetic',clock())
             def forbidden(*a,**kw):raise RuntimeError('no native domain access in this fixture')
             tender=LocalTenderPort(binding,principal,forbidden,object(),object(),clock,protected_mutations_required=True)
@@ -37,9 +39,9 @@ class CanonicalComposition(unittest.TestCase):
             with patch.object(ab,'catalog_specs',return_value=(FieldSpec('economics.nmc','НМЦ','Экономика','MONEY'),)):
                 analysis=ab.LocalAnalysisPort(binding=binding,principal=principal,session_factory=forbidden,registry_service=SimpleNamespace(RegisterConflict=RegistryConflict),analysis_service=object(),analysis_schemas=object(),catalog=SimpleNamespace(sha256='c'*64,version='1.1.0'),catalog_raw=b'{"catalog_version":"1.1.0"}',catalog_sha='c'*64,clock=clock,protected_mutations_required=True,coverage_enabled=True,coverage_read_factory=forbidden)
             native_binding=OwnerReviewBinding(digest,actor);approval=UnixTenderApprovalPort(binding=native_binding,socket_path=root/'absent.sock',key_path=root/'absent.key',clock=clock)
-            scope=WonReviewScope(scope_art[1],tuple((f'{n+1:064x}',f'{n+20:064x}') for n in range(4)))
+            scope=WonReviewScope(packet_art[1],pairs)
             batch=OwnerBatchApprovalService(binding=native_binding,port=approval,registry_port=tender,host=cfg['host'],ledger=BatchLedger(ledger),clock=clock,won_scope=scope)
-            kw=dict(registry=registry,analysis=analysis,approval=approval,batch=batch)
+            kw=dict(registry=registry,analysis=analysis,approval=approval,batch=batch,won_scope_artifact=scope_art[0])
             with patch.object(runtime.CurrentRegistration,'verify',return_value=True) as verify:
                 handler=compose_admitted_handler(data,reg,**kw);self.assertEqual(verify.call_count,2)
                 def req(path,auth=True,method='GET'):
@@ -51,8 +53,28 @@ class CanonicalComposition(unittest.TestCase):
                 code,body=req('/');self.assertEqual(code,200);self.assertIn(b'amc-project-review-index',body)
                 self.assertEqual(req('/registry',True,'HEAD')[0],200);self.assertEqual(req('/registry/analysis',True,'HEAD')[0],200)
                 self.assertEqual(req('/tender-approvals/batch')[0],400)
-                with self.assertRaises(runtime.RegistrationRejected):compose_admitted_handler(data,replace(reg,approved=replace(e,artifacts=artifacts+(scope_art,))),**kw)
-                with self.assertRaises(runtime.RegistrationRejected):compose_admitted_handler(data,replace(reg,approved=replace(e,artifacts=artifacts+(cfg_art,))),**kw)
+                with self.assertRaises(runtime.RegistrationRejected):compose_admitted_handler(data,replace(reg,approved=replace(e,artifacts=artifacts+(packet_art,scope_art,))),**kw)
+                with self.assertRaises(runtime.RegistrationRejected):compose_admitted_handler(data,replace(reg,approved=replace(e,artifacts=artifacts+(cfg_art,scope_art,))),**kw)
+                # Same source packet, alternate valid-shaped request/preimage pairs: HOLD.
+                batch.won_scope=WonReviewScope(packet_art[1],tuple((f'{n+100:064x}',f'{n+200:064x}') for n in range(4)))
+                with self.assertRaises(runtime.RegistrationRejected):compose_admitted_handler(data,reg,**kw)
+                batch.won_scope=WonReviewScope(packet_art[1],tuple(reversed(pairs)))
+                with self.assertRaises(runtime.RegistrationRejected):compose_admitted_handler(data,reg,**kw)
+                batch.won_scope=scope
+                with self.assertRaises(runtime.RegistrationRejected):compose_admitted_handler(data,replace(reg,approved=replace(e,artifacts=artifacts+(cfg_art,packet_art))),**kw)
+                with self.assertRaises(runtime.RegistrationRejected):compose_admitted_handler(data,reg,**{**kw,'won_scope_artifact':packet_art[0]})
+                put(scope_art[0],wire(scope_value)+b' ')
+                with self.assertRaises(runtime.RegistrationRejected):compose_admitted_handler(data,reg,**kw)
+                put(scope_art[0],wire(scope_value))
+                # Independently pinned but foreign packet or malformed/duplicate pairs still cannot authorize.
+                for bad in ({**scope_value,'source_packet_sha256':'e'*64},
+                            {**scope_value,'request_preimage_pairs':[scope_value['request_preimage_pairs'][0]]*4},
+                            {**scope_value,'schema':'wrong'},
+                            {**scope_value,'extra':True}):
+                    wrong=put(root/'foreign-scope',wire(bad));other=replace(reg,approved=replace(e,artifacts=e.artifacts+(wrong,)))
+                    with self.assertRaises(runtime.RegistrationRejected):compose_admitted_handler(data,other,**{**kw,'won_scope_artifact':wrong[0]})
+                duplicate=put(root/'duplicate-scope',b'{"schema":"amc.exact-won-scope/1",'+wire(scope_value)[1:]);other=replace(reg,approved=replace(e,artifacts=e.artifacts+(duplicate,)))
+                with self.assertRaises(runtime.RegistrationRejected):compose_admitted_handler(data,other,**{**kw,'won_scope_artifact':duplicate[0]})
                 put(cfg_art[0],wire(dict(cfg,listen_port=18883)))
                 with self.assertRaises(ValueError):compose_admitted_handler(data,reg,**kw)
             with patch.object(runtime.CurrentRegistration,'verify',return_value=False):

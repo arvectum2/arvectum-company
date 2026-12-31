@@ -226,3 +226,21 @@ composition preserving those checks, exact config and historical WON packet
 pin closure, metadata consumer/producer preimage comparison, rollback, and
 independent actual owner acceptance. Existing V7 and metadata jobs remain
 untouched; no source-based release or roadmap closure is claimed.
+
+### F01 independent correction — exact WON scope admission
+
+A source reviewer demonstrated that a different valid-shaped set of four
+request/preimage pairs could share the same admitted source packet digest.
+The ordinary composition now requires the **exact private scope artifact**
+selected by the trusted native startup, with its Path and SHA-256 present
+in the admitted current-registration artifact closure. It reads the bytes
+using the existing exact private custody function, validates strict
+`amc.exact-won-scope/1` schema and duplicate-free JSON, requires the separate
+source packet digest in the artifact closure, derives `WonReviewScope` from
+all four ordered request/preimage pairs and requires exact equality with
+the batch service scope. Missing, tampered, foreign, duplicate, reordered
+or changed pairs are not admitted. This matches the actual native V4 scope
+contract; no private scope packet/path or request values are committed.
+The native per-ID review/approval gates and existing handler are unchanged.
+The previous source acceptance is superseded for this narrow issue; no
+actual native change or deployment occurs.
