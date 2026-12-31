@@ -203,7 +203,7 @@ def read_owner_body(config,now):
                            repository_presence=repository_presence,repository_presence_unavailable=repository_presence_unavailable,p1_summary=p1_summary,private_canonical=private_canonical,canonical_enabled=canonical_enabled,calculator_archive=calculator_archive,calculator_archive_unavailable=calculator_archive_unavailable,now=now).encode("utf-8")
 
 
-def handler_for(config,registry_service=None,analysis_service=None,tender_approval_service=None,tender_batch_approval_service=None):
+def handler_for(config,registry_service=None,analysis_service=None,tender_approval_service=None,tender_batch_approval_service=None,*,procurement_search_service=None):
     """Authenticate exact private proxy identity before any source access."""
     # Optional explicit embedding boundary only. CLI cannot configure a writer.
     registry_secret=os.urandom(32) if registry_service is not None else None
@@ -231,6 +231,14 @@ def handler_for(config,registry_service=None,analysis_service=None,tender_approv
             and tender_batch_approval_service.binding==tender_approval_service.binding
             and tender_batch_approval_service.registry_port is registry_service.tenders
             and tender_batch_approval_service.host==config["host"])
+    # Optional read-only preview port; the existing native composition and CLI
+    # do not construct one. Bind the same owner and private-register scope.
+    search_binding=None
+    if procurement_search_service is not None:
+        from tools.company_mc_owner_registry_bridge import OwnerBinding
+        search_binding=procurement_search_service.binding
+        req(type(search_binding) is OwnerBinding and search_binding.owner_identity_sha256==config["owner_login_sha256"]
+            and (registry_service is None or search_binding==registry_service.binding))
     def mutation_view(service):
         if getattr(service,"protected_mutations_required",False) is not True:return None
         from tools.company_mc_owner_mutation_policy import MutationPolicyView
@@ -261,6 +269,26 @@ def handler_for(config,registry_service=None,analysis_service=None,tender_approv
             if self.command!="HEAD":self.wfile.write(body)
         def do_GET(self):
             if not authorized(self.headers,config):return self.reply(403,b"Owner access required")
+            if self.path=="/procurement-search" or self.path.startswith("/procurement-search?"):
+                from tools.company_mc_procurement_search import parse_query,render_page,verify_page,SearchCatalog
+                if procurement_search_service is None:
+                    return self.reply(503,"Поиск закупок пока не подключён. Охват и результаты не подтверждены.".encode())
+                if self.command=="HEAD":return self.reply(200,b"",kind="text/html; charset=utf-8",registry=True)
+                try:
+                    req(procurement_search_service.binding==search_binding)
+                    catalog=procurement_search_service.catalog();req(type(catalog) is SearchCatalog)
+                except (OSError,ValueError,TypeError,KeyError,AttributeError,RuntimeError,OverflowError):
+                    return self.reply(503,"Поиск закупок недоступен. Результаты неизвестны.".encode())
+                try:q=parse_query(self.path.partition("?")[2],catalog)
+                except (ValueError,TypeError,OverflowError):
+                    return self.reply(400,"Некорректные фильтры. Проверьте валюту, сроки и конфликт известных/неизвестных полей.".encode(),registry=True)
+                try:
+                    page=verify_page(procurement_search_service.search(q),search_binding,q)
+                    req(procurement_search_service.binding==search_binding)
+                    body=render_page(page,q,catalog,registry_enabled=registry_service is not None)
+                    return self.reply(200,body.encode(),"text/html; charset=utf-8",registry=True)
+                except (OSError,ValueError,TypeError,KeyError,AttributeError,RuntimeError,OverflowError,RecursionError):
+                    return self.reply(503,"Поиск закупок недоступен. Результаты неизвестны.".encode())
             if tender_batch_approval_service is not None and (self.path=="/tender-approvals/batch" or self.path.startswith("/tender-approvals/batch?")):
                 from tools.company_mc_owner_tender_batch_service import parse_batch_query
                 from tools.company_mc_owner_tender_approvals import ApprovalFormError
@@ -312,6 +340,8 @@ def handler_for(config,registry_service=None,analysis_service=None,tender_approv
                     body=render_registry(registry_service.snapshot(),registry_secret,datetime.now(timezone.utc),
                         query=query,analysis_enabled=analysis_service is not None,mutation_policy=mutation_view(registry_service),
                         append_enabled=getattr(registry_service,"append_enabled",False) is True).encode("utf-8")
+                    if procurement_search_service is not None:
+                        marker=b'<main>';req(body.count(marker)==1);body=body.replace(marker,marker+b'<p><a href="/procurement-search">'+ "Поиск закупок".encode()+b'</a></p>',1)
                     if analysis_service is not None:
                         marker=b'<main>';req(body.count(marker)==1);body=body.replace(marker,marker+b'<p><a href="/registry/analysis">'+ "Анализ закупок: поля и фильтры".encode()+b'</a></p>',1)
                     if tender_approval_service is not None:
@@ -327,6 +357,9 @@ def handler_for(config,registry_service=None,analysis_service=None,tender_approv
                     marker=b'<main>'
                     req(body.count(marker)==1)
                     body=body.replace(marker,marker+b'<p class="amc-facts"><a href="/registry">'+ "Мои заявки и договоры".encode()+b'</a></p>',1)
+                if procurement_search_service is not None:
+                    marker=b'<main>';req(body.count(marker)==1)
+                    body=body.replace(marker,marker+b'<p class="amc-facts"><a href="/procurement-search">'+ "Поиск закупок".encode()+b'</a></p>',1)
                 self.reply(200,body,"text/html; charset=utf-8")
             except (OSError,ValueError,KeyError,TypeError,AttributeError,RuntimeError,OverflowError):
                 self.reply(503,b"Owner data unavailable")
