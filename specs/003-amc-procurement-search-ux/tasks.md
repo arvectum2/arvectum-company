@@ -11,3 +11,13 @@
 - [ ] AMC-003-T07 [P3] Явное idempotent add/open existing в каноническую карточку; сохранить history, decisions, contracts и AWM explicit handoff. AC05, AC06. Dependencies: T04–T06, TA-016 admission.
 - [ ] AMC-003-T08 [P4] Независимые synthetic + actual owner search/filter/facet/document/cursor/ACL proofs, performance sample, responsive; точный комплект отчётов по AC01–08. Dependencies: T05–T07.
 - [ ] AMC-003-T09 [P4] Отдельно одобренный coherent production switch и rollback; owner actual readback, V7 + registry/AWM parity, no provider or mutation side effects in search. AC07, AC08. Dependencies: T08, exact owner/independent admission. Не отключать старый V7 до PASS.
+
+## 31.12 — bounded F4 source/fixture increment (OPEN)
+
+[T02/T05 preview and evidence](../../docs/operations/AMC-PROCUREMENT-SEARCH-UI-SOURCE-20261231.md):
+separate optional owner GET search and existing private registry, typed finite
+TA 611042 projection UI, exact cross-contract synthetic probe, filter and
+responsive loopback browser fixtures. No default native search port, no
+provider or DB, no status/official link/preset/cursor claims, no runtime or
+task closure. Actual upstream authority T01/T03/T04 and independent/native
+acceptance T08/T09 remain necessary.
