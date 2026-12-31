@@ -64,7 +64,7 @@ def _unknown_tenders():
             '<p class="amc-muted">Текущая подборка не подтверждена.</p></section>')
 
 
-def _tender_sections(tender_inputs,now,dtr_finite=None,dtr_partial_attempt=None):
+def _tender_sections(tender_inputs,now,dtr_finite=None,dtr_partial_attempt=None,dtr_filters=None):
     """Use only the fixed trusted tender renderer, never caller-supplied HTML."""
     if tender_inputs is None:
         if dtr_finite is None and dtr_partial_attempt is None:return _unknown_tenders()
@@ -78,10 +78,11 @@ def _tender_sections(tender_inputs,now,dtr_finite=None,dtr_partial_attempt=None)
     scoped={}
     if dtr_finite is not None:scoped["dtr_finite"]=dtr_finite
     if dtr_partial_attempt is not None:scoped["dtr_partial_attempt"]=dtr_partial_attempt
+    if dtr_filters is not None:scoped['dtr_filters']=dtr_filters
     return render_tender_sections(now=now,**scoped,**tender_inputs)
 
 
-def render_amc_home(projection,awm_url=None,*,tender_inputs=None,project_watch=None,pilot_status=None,roadmap_tasks=None,roadmap_unavailable=False,dtr_finite=None,dtr_partial_attempt=None,expanded_watch=None,repository_presence=None,repository_presence_unavailable=False,p1_summary=None,private_canonical=None,canonical_enabled=False,calculator_archive=None,calculator_archive_unavailable=False,now):
+def render_amc_home(projection,awm_url=None,*,tender_inputs=None,project_watch=None,pilot_status=None,roadmap_tasks=None,roadmap_unavailable=False,dtr_finite=None,dtr_partial_attempt=None,expanded_watch=None,repository_presence=None,repository_presence_unavailable=False,p1_summary=None,private_canonical=None,canonical_enabled=False,calculator_archive=None,calculator_archive_unavailable=False,dtr_filters=None,now):
     """Compose a scriptless private AMC page; networking/auth belongs to serving."""
     if type(now) is not datetime or now.utcoffset() is None:
         raise ValueError("explicit aware clock required")
@@ -129,7 +130,7 @@ def render_amc_home(projection,awm_url=None,*,tender_inputs=None,project_watch=N
     tiles=''.join('<article class="amc-tile"><h2>'+caption+'</h2><div class="amc-big">'+str(projection[key])+'</div></article>'
               for key,caption in (("projects","Проекты"),("dated_primary_projects","Датированные первичные сверки"),
                  ("recent_public_supplements","Отдельные публичные сверки"),("local_pilot_projects","Локальные проверки")))
-    tender_sections=_tender_sections(tender_inputs,tick,dtr_finite,dtr_partial_attempt)
+    tender_sections=_tender_sections(tender_inputs,tick,dtr_finite,dtr_partial_attempt,dtr_filters)
     from tools.company_mc_owner_project_watch import watch_is_stale
     project_note=("Отметки в досках — датированный снимок; автоматическая сверка источников устарела, показано её историческое наблюдение."
         if project_watch is not None and watch_is_stale(project_watch,tick) else

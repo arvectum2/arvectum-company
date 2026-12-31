@@ -3,7 +3,8 @@ from datetime import datetime,date,time,timedelta,timezone
 from decimal import Decimal
 import html
 import re
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit,parse_qsl
+from dataclasses import dataclass
 
 MSK=timezone(timedelta(hours=3))
 DTR_RELEASE="41d24ddf0be6b1636243b013193eb7e5ed05d270"
@@ -419,7 +420,51 @@ def _daily_preview(v,rows,now):
         'Не является отправленным уведомлением или проверкой текущего статуса ЕИС.</p></details>')
 
 
-def _active_archive_html(value,now,shadow_status=None,*,show_archive_operator_status=True):
+@dataclass(frozen=True)
+class DTRTableFilter:
+    query:str=""
+    law:str=""
+    max_price:Decimal|None=None
+
+    def matches(self,row):
+        q=self.query.casefold()
+        if q and not any(q in (row[k] or "").casefold() for k in ("title","registry_number")):
+            return False
+        if self.law and row["law"]!=self.law:return False
+        return self.max_price is None or (row["price_rub"] is not None and Decimal(row["price_rub"])<=self.max_price)
+
+
+def parse_dtr_filter(raw):
+    """Only a bounded local view of the verified dated shortlist."""
+    req(type(raw) is str and len(raw.encode())<=2048 and not re.search(r"%(?![0-9A-Fa-f]{2})",raw))
+    pairs=parse_qsl(raw,keep_blank_values=True,strict_parsing=True,max_num_fields=3,encoding="utf-8",errors="strict")
+    data=dict(pairs)
+    req(len(data)==len(pairs) and set(data)<={"dtr_q","dtr_law","dtr_max_price"})
+    query=data.get("dtr_q","")
+    req(len(query.encode())<=180 and all(c.isprintable() for c in query))
+    law=data.get("dtr_law","");req(law in ("","44fz","223fz"))
+    price=data.get("dtr_max_price","").replace(",",".")
+    req(not price or re.fullmatch(r"[0-9]{1,13}(?:\.[0-9]{1,2})?",price))
+    return DTRTableFilter(query.strip(),law,Decimal(price) if price else None)
+
+
+def _dated_filter_controls(filters,matched,total):
+    req(type(filters) is DTRTableFilter and 0<=matched<=total)
+    options="".join('<option value="'+code+'"'+(' selected' if filters.law==code else '')+'>'+name+'</option>'
+                    for code,name in (("","Все"),("44fz","44-ФЗ"),("223fz","223-ФЗ")))
+    price="" if filters.max_price is None else format(filters.max_price,"f")
+    return ('<form class="amc-dated-filter" method="get" action="/#arvectum-tenders">'
+            '<p><strong>Фильтр по последней датированной выгрузке</strong></p>'
+            '<div class="amc-dated-fields"><label>Название / номер<input name="dtr_q" maxlength="180" value="'+esc(filters.query)+'"></label>'
+            '<label>Закон<select name="dtr_law">'+options+'</select></label>'
+            '<label>НМЦ до, ₽<input name="dtr_max_price" inputmode="decimal" placeholder="Без ограничения" value="'+esc(price)+'"></label>'
+            '<button type="submit">Показать</button><a href="/#arvectum-tenders">Сбросить</a></div>'
+            '<p>Показано '+str(matched)+' из '+str(total)+' карточек с неистёкшим или неизвестным сроком. '+
+            ('Карточки без подтверждённой цены исключены при ограничении. ' if filters.max_price is not None else '')+
+            'Только эта выгрузка, не весь рынок.</p></form>')
+
+
+def _active_archive_html(value,now,shadow_status=None,*,show_archive_operator_status=True,filters=None):
     # An immutable source slice is never promoted into whole-market or live
     # legal-status confirmation. Known expired dates disappear, while unknown
     # deadlines/prices remain explicitly separate review rows.
@@ -432,6 +477,7 @@ def _active_archive_html(value,now,shadow_status=None,*,show_archive_operator_st
         if expiry is not None and expiry<=now:
             expired+=1;continue
         eligible.append((r,expiry))
+        if filters is not None and not filters.matches(r):continue
         price=format(Decimal(r["price_rub"]),",.2f").replace(","," ")+" ₽" if r["price_rub"] is not None else "Не подтверждена"
         link='<a href="'+esc(r["official_url"])+'" rel="noopener noreferrer">Карточка ЕИС</a>' if r["official_url"] is not None else "Не подтверждена"
         desc=("Релевантна DTR. Проверить условия участия и текущий статус."
@@ -454,6 +500,8 @@ def _active_archive_html(value,now,shadow_status=None,*,show_archive_operator_st
     verified=sum(q["verified_cells"] for q in v["profile_coverage"]["profiles"].values())
     empty=("В подтверждённых срезах нет открытых отобранных карточек; это не означает отсутствие закупок."
            if verified else "Ни один запланированный срез не подтверждён; подборка неизвестна.")
+    if filters is not None and (filters.query or filters.law or filters.max_price is not None) and eligible:
+        empty="В выбранном фильтре нет отобранных карточек. Это не означает отсутствие закупок."
     body=_table(head,"".join(shown) if shown else '<tr><td colspan="7">'+esc(empty)+'</td></tr>')
     if review:body+='<h4>Отдельно: требуется проверка данных</h4>'+_table(head,"".join(review))
     coverage=[]
@@ -468,7 +516,8 @@ def _active_archive_html(value,now,shadow_status=None,*,show_archive_operator_st
             if row["revision_holds"]:t+=" Не разрешены версии извещений: "+str(row["revision_holds"])+"."
         coverage.append(t)
     if expired:coverage.append("Не показаны карточки с истёкшим указанным сроком: "+str(expired)+".")
-    return (_archive_operator_status(v,now,shadow_status) if show_archive_operator_status else "")+_daily_preview(v,eligible,now)+summary+body," ".join(coverage)
+    controls=_dated_filter_controls(filters,len(shown)+len(review),len(eligible)) if filters is not None and verified else ""
+    return (_archive_operator_status(v,now,shadow_status) if show_archive_operator_status else "")+_daily_preview(v,eligible,now)+summary+controls+body," ".join(coverage)
 
 
 def _shadow_diagnostic(v,archive,now):
@@ -524,10 +573,12 @@ def _finite_operator_summary(coverage,archive,stamp,observed,now):
         '<p class="amc-finite-candidates">'+candidate_text+'</p></section>')
 
 
-def render_tender_sections(*,dtr_receipt=None,sibur_shortlist=None,soap_scope=None,arvectum_manual=None,sionika_combined=None,dtr_active_export=None,dtr_shadow_status=None,geh_shortlist=None,dtr_partial_attempt=None,dtr_finite=None,now):
+def render_tender_sections(*,dtr_receipt=None,sibur_shortlist=None,soap_scope=None,arvectum_manual=None,sionika_combined=None,dtr_active_export=None,dtr_shadow_status=None,geh_shortlist=None,dtr_partial_attempt=None,dtr_finite=None,dtr_filters=None,now):
     """Pure parent view. No collector, network, eligibility, or market inference."""
     req(type(now) is datetime and now.utcoffset() is not None)
     now=now.astimezone(timezone.utc)
+    filters=DTRTableFilter() if dtr_filters is None else dtr_filters
+    req(type(filters) is DTRTableFilter)
     # No actionable DTR rows have been admitted. Never convert technical stored
     # row counts or manually discovered controls to automatic shortlist rows.
     # Only the independently admitted narrow SOAP evidence licenses "partially
@@ -547,7 +598,7 @@ def render_tender_sections(*,dtr_receipt=None,sibur_shortlist=None,soap_scope=No
             shadow_diagnostic="Публикация нового источника не подтверждена."
     if dtr_active_export is not None:
         try:
-            auto,active_diagnostic=_active_archive_html(dtr_active_export,now,shadow);legacy_available=True
+            auto,active_diagnostic=_active_archive_html(dtr_active_export,now,shadow,filters=filters if dtr_finite is None else None);legacy_available=True
         except (ValueError,KeyError,TypeError,OverflowError,AttributeError):
             active_diagnostic="Срез архива не подтверждён."
     if dtr_finite is not None:
@@ -558,7 +609,7 @@ def render_tender_sections(*,dtr_receipt=None,sibur_shortlist=None,soap_scope=No
             stamp=_fmt(_clock(dtr_finite["observed_at_utc"]))
             req(_clock(dtr_finite["observed_at_utc"])<=now and dtr_finite["archive"]["observed_at_utc"]==dtr_finite["observed_at_utc"])
             observed=dtr_finite["state"]=="OBSERVED" and now-_clock(dtr_finite["observed_at_utc"])<=timedelta(minutes=45)
-            main,diag=_active_archive_html(dtr_finite["archive"],now,show_archive_operator_status=False)
+            main,diag=_active_archive_html(dtr_finite["archive"],now,show_archive_operator_status=False,filters=filters)
             overview=_finite_operator_summary(c,dtr_finite["archive"],stamp,observed,now)
             previous=('<details class="amc-tender-diagnostics"><summary>Предыдущий архивный срез</summary>'+auto+
                 ('<p>'+esc(active_diagnostic)+'</p>' if active_diagnostic else "")+'</details>') if legacy_available else ""
@@ -566,6 +617,8 @@ def render_tender_sections(*,dtr_receipt=None,sibur_shortlist=None,soap_scope=No
             finite_active=True;finite_diagnostic=f"Обработано XML в ограниченном групповом плане: {c['documents']}. Это не количество закупок."
             active_diagnostic=diag
         except (ValueError,KeyError,TypeError,OverflowError,AttributeError):
+            if legacy_available:
+                auto,active_diagnostic=_active_archive_html(dtr_active_export,now,shadow,filters=filters)
             fallback="Сохранён прежний датированный срез." if legacy_available else "Прежний подтверждённый срез недоступен."
             auto='<p class="amc-tender-status">Текущий групповой архивный поиск не подтверждён. '+fallback+'</p>'+auto
     dtr=_diagnostic(_dtr,dtr_receipt,now)
@@ -589,6 +642,9 @@ def render_tender_sections(*,dtr_receipt=None,sibur_shortlist=None,soap_scope=No
       '.amc-tender-status{padding:.45rem .8rem;background:#fff5e4;border:1px solid #e9ca91;border-radius:9px;margin-bottom:.65rem}'
       '.amc-tender-preview{padding:.5rem .8rem;border:1px solid #dbe5e5;border-radius:9px;margin-bottom:.65rem}'
       '.amc-tender-preview li,.amc-tender-preview a{overflow-wrap:anywhere}'
+      '.amc-dated-filter{border:1px solid #dbe5e5;border-radius:9px;padding:12px;margin-bottom:10px}'
+      '.amc-dated-fields{display:flex;flex-wrap:wrap;align-items:end;gap:10px}.amc-dated-fields label{display:grid;gap:4px;flex:1 1 140px;min-width:0}'
+      '.amc-dated-fields input,.amc-dated-fields select,.amc-dated-fields button{font:inherit;padding:8px;max-width:100%;box-sizing:border-box}.amc-dated-fields button{cursor:pointer}'
       '.amc-finite-overview{border:1px solid #c9d9db;background:#f6fafa;border-radius:10px;padding:14px;margin-bottom:14px}'
       '.amc-finite-overview h4{margin:0 0 6px;font-size:1.05rem;color:#254753}.amc-finite-date{margin:0;color:#52606b;font-size:.9rem}'
       '.amc-finite-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:12px 0}'

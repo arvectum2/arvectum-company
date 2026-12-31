@@ -71,3 +71,7 @@ self-excluding facet counts remain OPEN. T02/T05 only source/fixture progress;
 real owner UX and independent acceptance, authorized presets, legal status,
 official links, ACL, real source/corpus completeness, readback, performance,
 production/rollback and prior V7 parity remain OPEN. No task marker changed.
+
+### Limited DTR table filter (source-only interim slice)
+
+The existing owner DTR section can filter the latest verified, dated shortlist by title/notice number, law, and maximum confirmed RUB price; this is **not** the general catalog search. The server authenticates the owner before reading the same validated archive, accepts only bounded `dtr_q`, `dtr_law`, `dtr_max_price` GET parameters, displays matched/total eligible rows, excludes unknown prices only when a price ceiling is selected, and never changes the DTR coverage, prior historical table, private registry or Sionika. An unverified archive does not acquire a zero-result claim. The root-page GET form is scriptless, same-origin, no-store, with no mutation route. No new data source, provider call, authority, or database write. Actual native V7 preimage HTML was separately previewed without activation; canonical source and native deployment remain separate.
