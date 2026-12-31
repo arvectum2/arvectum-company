@@ -454,6 +454,7 @@ def tender_filter_controls(rows):
 def render_registry(snapshot,secret,now,*,query=None,analysis_enabled=False,mutation_policy=None,append_enabled=False):
     need(type(snapshot) is RegistrySnapshot and type(snapshot.synthetic) is bool and len(snapshot.tenders)<=1000 and len(snapshot.contracts)<=1000)
     contract_ids={r.contract_id for r in snapshot.contracts if type(r) is ContractCard}
+    tender_ids={r.deal_id for r in snapshot.tenders if type(r) is TenderCard}
     signed_contracts=_signed_contracts(snapshot.contracts)
     signed_deals=frozenset(signed_contracts)
     def form(entity,action,record_id,rev,body,button):
@@ -550,7 +551,12 @@ def render_registry(snapshot,secret,now,*,query=None,analysis_enabled=False,muta
         stage=tender_stage(r,signed_deals)
         if stage!="archived" and _tender_reconciliation(r,signed_deals):
             out.append('<p class="registry-followup"><strong>Сверить запись:</strong> отметки подачи, решения, результата или договора требуют проверки. Статусы не изменены.</p>')
-        out.append('<p class="registry-next"><strong>Дальше:</strong> '+esc(_NEXT[stage])+'</p>')
+        if stage=="won" and r.reported_contract_state in ("SIGNED","EXECUTION"):
+            # A historical attestation and a canonical signed-contract link
+            # are distinct. Do not prompt the owner to duplicate a contract.
+            out.append('<p class="registry-followup"><strong>Связь с договором не подтверждена.</strong> В закупке есть историческая отметка о подписании или исполнении договора. Сначала <a href="#contracts">сверьте существующие договоры</a>; не создавайте повторный договор.</p>')
+        else:
+            out.append('<p class="registry-next"><strong>Дальше:</strong> '+esc(_NEXT[stage])+'</p>')
         if snapshot.ranking_enabled:out.append(ranking_detail(r,False)+ranking_detail(r,True))
         if analysis_enabled:
             out.append('<p><a href="/registry/analysis?'+esc(urlencode({"deal_id":r.deal_id}))+'">Анализ этой закупки</a></p>')
@@ -588,6 +594,14 @@ def render_registry(snapshot,secret,now,*,query=None,analysis_enabled=False,muta
     for r in snapshot.contracts:
         need(type(r) is ContractCard and ID.fullmatch(r.contract_id) and type(r.revision) is int and r.revision>0 and r.phase in PHASE_TEXT and r.signed_state in SIGNED_TEXT and r.activation_state in ACTIVATION)
         out.append('<article class="card" id="contract-'+esc(r.contract_id)+'"><h3>'+esc(r.title or "Договор без названия")+'</h3><p>'+esc(r.customer)+' · '+esc(r.number or "Номер не указан")+' · '+esc(PHASE_TEXT[r.phase])+' · '+esc(SIGNED_TEXT[r.signed_state])+'</p><p>Сумма: '+esc(money(r.amount_kopecks) or "не указана")+' ₽ · Связь с закупкой: '+esc(r.linked_deal_id or "нет")+'</p><p class="muted">Рабочий мониторинг задаётся отдельно в AWM. Этот реестр его не запускает.</p>')
+        if r.linked_deal_id in tender_ids:
+            # Use the complete, unfiltered registry route: a currently
+            # filtered tender cohort may not contain the linked card.
+            out.append('<p><a href="/registry#tender-'+esc(r.linked_deal_id)+'">Открыть связанную закупку</a></p>')
+        elif r.linked_deal_id:
+            out.append('<p class="registry-followup">Связь записана, но карточка закупки в доступном реестре не найдена.</p>')
+        elif not (r.archived or r.archive_date):
+            out.append('<p class="muted">Связь с закупкой не установлена. Если договор заключён по закупке, <a href="/registry?stage=won#tenders">сверьте выигранные закупки</a>. Для самостоятельного договора связь не требуется.</p>')
         if snapshot.contract_writable and not (r.archived or r.archive_date):
             out.append('<details><summary>Редактировать</summary>'+('<p class="muted">Договоры AWM имеют отдельный процесс. Новый режим защищённой замены закупок на них не распространяется.</p>' if mutation_policy is not None else "")+form("contract","EDIT",r.contract_id,r.revision,contract_fields(r),"Сохранить")+'</details>')
             out.append('<details><summary>Фаза договора</summary>'+form("contract","RECORD_PHASE",r.contract_id,r.revision,select("phase","Фаза",{k:v for k,v in PHASE_TEXT.items() if k!="ARCHIVED"},r.phase)+reason()+attest(),"Сохранить фазу")+'</details>')

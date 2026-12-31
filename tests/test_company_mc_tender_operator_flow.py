@@ -36,6 +36,41 @@ class OwnerStages(unittest.TestCase):
         self.assertIn('href="#contract-signed"',h);self.assertIn('href="/#arvectum-tenders"',h)
         self.assertIn("Заключённые контракты · 1",h);self.assertNotIn("<script",h)
         self.assertIn("Проигранные · 1",h)
+    def test_existing_contract_link_gap_avoids_duplicate_prompt_and_safe_navigation(self):
+        rows=(card("won-history",outcome="WON",submitted=True,reported_contract_state="SIGNED",
+                   awm_preparation_allowed=True),
+              card("won-linked",outcome="WON",submitted=True,reported_contract_state="SIGNED"),
+              card("won-no-history",outcome="WON",submitted=True))
+        cs=(contract("unlinked",None,signed_state="SIGNED"),
+            contract("linked","won-linked",signed_state="SIGNED"),
+            contract("missing","not-in-roster",signed_state="SIGNED"),
+            contract("old",None,signed_state="SIGNED",archived=True))
+        snap=R.RegistrySnapshot("Synthetic",rows,cs,True)
+        h=R.render_registry(snap,b"x"*32,T,query=R.parse_registry_query("stage=won"))
+        def article(key):
+            return h.split('id="'+key+'"',1)[1].split("</article>",1)[0]
+        history=article("tender-won-history")
+        self.assertIn("Связь с договором не подтверждена",history)
+        self.assertIn('href="#contracts"',history)
+        self.assertIn("не создавайте повторный договор",history)
+        self.assertNotIn("проверить, нужен ли договор",history)
+        self.assertIn("проверить, нужен ли договор",article("tender-won-no-history"))
+        self.assertNotIn('id="tender-won-linked"',h)
+        self.assertIn('/registry#tender-won-linked',article("contract-linked"))
+        self.assertNotIn('#tender-not-in-roster',article("contract-missing"))
+        self.assertIn("карточка закупки в доступном реестре не найдена",article("contract-missing"))
+        self.assertIn('/registry?stage=won#tenders',article("contract-unlinked"))
+        self.assertIn("Для самостоятельного договора связь не требуется",article("contract-unlinked"))
+        self.assertNotIn('/registry?stage=won#tenders',article("contract-old"))
+        self.assertEqual(R.tender_stage(rows[0],R._signed_contracts(cs)),"won")
+        self.assertEqual(R.tender_stage(rows[1],R._signed_contracts(cs)),"contracted")
+        self.assertIn("Выигранные · 2",h)
+        self.assertIn("Заключённые контракты · 1",h)
+        self.assertEqual(cs[0].linked_deal_id,None)
+        # The warning and links do not change any authorized actions/forms.
+        self.assertIn('value="REQUEST_AWM_PREPARE"',history)
+        self.assertNotIn('value="LINK_DEAL"',h)
+
     def test_conflict_is_annotation_not_overwrite(self):
         rows=(card("x",submitted_date="2026-12-16",decision="GO"),)
         h=R.render_registry(R.RegistrySnapshot("Synthetic",rows,(),True),b"x"*32,T)
