@@ -88,7 +88,7 @@ def authorized(headers,config):
     except UnicodeError:return False
 
 
-def read_owner_body(config,now):
+def read_owner_body(config,now,*,dtr_filters=None):
     directory=config["data_directory"]
     p=read_fixed(directory,"owner-amc-projects.json",config["project_sha256"])
     inputs=None
@@ -200,7 +200,7 @@ def read_owner_body(config,now):
             pass
     return render_amc_home(p,config["awm_child_url"],tender_inputs=inputs,project_watch=project_watch,pilot_status=pilot_status,
                            roadmap_tasks=roadmap,roadmap_unavailable=roadmap_unavailable,dtr_finite=finite,dtr_partial_attempt=partial,expanded_watch=expanded_watch,
-                           repository_presence=repository_presence,repository_presence_unavailable=repository_presence_unavailable,p1_summary=p1_summary,private_canonical=private_canonical,canonical_enabled=canonical_enabled,calculator_archive=calculator_archive,calculator_archive_unavailable=calculator_archive_unavailable,now=now).encode("utf-8")
+                           repository_presence=repository_presence,repository_presence_unavailable=repository_presence_unavailable,p1_summary=p1_summary,private_canonical=private_canonical,canonical_enabled=canonical_enabled,calculator_archive=calculator_archive,calculator_archive_unavailable=calculator_archive_unavailable,dtr_filters=dtr_filters,now=now).encode("utf-8")
 
 
 def handler_for(config,registry_service=None,analysis_service=None,tender_approval_service=None,tender_batch_approval_service=None,*,procurement_search_service=None):
@@ -254,7 +254,7 @@ def handler_for(config,registry_service=None,analysis_service=None,tender_approv
     class Owner(BaseHTTPRequestHandler):
         server_version="AMC";sys_version=""
         def log_message(self,*args):pass
-        def reply(self,code,body=b"",kind="text/plain; charset=utf-8",*,registry=False,redirect=False,location=None):
+        def reply(self,code,body=b"",kind="text/plain; charset=utf-8",*,registry=False,redirect=False,location=None,dtr_filter_form=False):
             self.send_response(code)
             self.send_header("Content-Type",kind)
             if self.command!="HEAD":self.send_header("Content-Length",str(len(body)))
@@ -262,7 +262,7 @@ def handler_for(config,registry_service=None,analysis_service=None,tender_approv
             self.send_header("X-Content-Type-Options","nosniff")
             self.send_header("X-Frame-Options","DENY")
             self.send_header("Referrer-Policy","same-origin" if registry else "no-referrer")
-            self.send_header("Content-Security-Policy",_CSP.replace("form-action 'none'","form-action 'self'") if registry else _CSP)
+            self.send_header("Content-Security-Policy",_CSP.replace("form-action 'none'","form-action 'self'") if registry or dtr_filter_form else _CSP)
             if redirect:self.send_header("Location","/registry")
             if location is not None:self.send_header("Location",location)
             self.end_headers()
@@ -349,10 +349,15 @@ def handler_for(config,registry_service=None,analysis_service=None,tender_approv
                     return self.reply(200,body,"text/html; charset=utf-8",registry=True)
                 except (OSError,ValueError,KeyError,TypeError,AttributeError,RuntimeError,OverflowError):
                     return self.reply(503,b"Registry unavailable")
-            if self.path!="/":return self.reply(404,b"Not found")
-            if self.command=="HEAD":return self.reply(200,b"",kind="text/html; charset=utf-8")
+            if self.path!="/" and not self.path.startswith("/?"):return self.reply(404,b"Not found")
+            from tools.company_mc_owner_tenders_view import parse_dtr_filter
+            query=self.path.partition("?")[2]
+            try:filters=parse_dtr_filter(query)
+            except (ValueError,TypeError,UnicodeError,OverflowError):
+                return self.reply(400,"Некорректный фильтр датированной выгрузки.".encode())
+            if self.command=="HEAD":return self.reply(200,b"",kind="text/html; charset=utf-8",dtr_filter_form=True)
             try:
-                body=read_owner_body(config,datetime.now(timezone.utc))
+                body=read_owner_body(config,datetime.now(timezone.utc),**({"dtr_filters":filters} if query else {}))
                 if registry_service is not None:
                     marker=b'<main>'
                     req(body.count(marker)==1)
@@ -360,7 +365,7 @@ def handler_for(config,registry_service=None,analysis_service=None,tender_approv
                 if procurement_search_service is not None:
                     marker=b'<main>';req(body.count(marker)==1)
                     body=body.replace(marker,marker+b'<p class="amc-facts"><a href="/procurement-search">'+ "Поиск закупок".encode()+b'</a></p>',1)
-                self.reply(200,body,"text/html; charset=utf-8")
+                self.reply(200,body,"text/html; charset=utf-8",dtr_filter_form=True)
             except (OSError,ValueError,KeyError,TypeError,AttributeError,RuntimeError,OverflowError):
                 self.reply(503,b"Owner data unavailable")
         do_HEAD=do_GET
