@@ -225,3 +225,7 @@ Workspace First remains an internal interface direction, subordinate to current 
 ## 14. 2026-12-18 — Mission Control roadmap unification
 
 Owner-approved planning scope: MC-T010–MC-T021 (all OPEN) in [existing Mission Control Spec Kit](../../specs/001-mission-control-roadmap-traceability/tasks.md), with [requirements](../../specs/001-mission-control-roadmap-traceability/spec.md), [plan](../../specs/001-mission-control-roadmap-traceability/plan.md) and [traceability ledger](../../specs/001-mission-control-roadmap-traceability/traceability.json). Unify all project roadmaps, deterministic status and dependency validation, existing Collector integration, portfolio traffic light and independent acceptance. Preserve AWM P0, project ownership, history and existing admission gates. Planning approval is not implementation or deployment approval.
+
+## 15. 2026-12-31 — обзор экосистемы (review candidate, no promotion)
+
+[Аудит портфеля, источников и зависимостей](../operations/ECOSYSTEM-PORTFOLIO-AUDIT-2026-12-31.md): сводка для существующих AC-405/407 и MC-T001/T010–T021, не новый реестр/очередь/roadmap. Сохраняются действующие Strategy 2.0, PORT001–008, AWM P0, TA/AMC P1, ARC continuity и consumer-driven DP/OS; 23 AMC review identities отделены от governed portfolio и actual acceptance. Нативные проекты и датированные source/operational evidence остаются первичными. Ни один статус/грант/бюджет/допуск не изменён этим proposal.
