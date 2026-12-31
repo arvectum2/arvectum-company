@@ -225,3 +225,7 @@ Workspace First remains an internal interface direction, subordinate to current 
 ## 14. 2026-12-18 — Mission Control roadmap unification
 
 Owner-approved planning scope: MC-T010–MC-T021 (all OPEN) in [existing Mission Control Spec Kit](../../specs/001-mission-control-roadmap-traceability/tasks.md), with [requirements](../../specs/001-mission-control-roadmap-traceability/spec.md), [plan](../../specs/001-mission-control-roadmap-traceability/plan.md) and [traceability ledger](../../specs/001-mission-control-roadmap-traceability/traceability.json). Unify all project roadmaps, deterministic status and dependency validation, existing Collector integration, portfolio traffic light and independent acceptance. Preserve AWM P0, project ownership, history and existing admission gates. Planning approval is not implementation or deployment approval.
+
+## 31.12.2026 — AMC finite procurement read-side observation
+
+[Independent actual V6 acceptance](../operations/AMC-DTR-FINITE-R3-READER-20261231.md#actual-v6-acceptance--31-december-2026-121301-msk), 12:13:01 MSK: owner GET 5×200, expected validation 400 and direct 403; live automatic archive observation 3/16 verified, 2 pending, 11 missing; 1,308 XML. Sionika and prior history retained. This is a narrow operational result in the procurement capability, not whole-market coverage, legal eligibility, a registry write, or a strategic/MC task closure; M5/M6 evidence and existing task markers are unchanged. Next: natural verified receipts within the admitted finite scope; explicit dated fallback otherwise.

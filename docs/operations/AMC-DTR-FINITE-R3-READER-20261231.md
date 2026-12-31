@@ -65,3 +65,25 @@ are required for a fresh observation; a valid later failed or mismatched
 attempt is dated-only. The finite block owns its observation status;
 the legacy archive's generic attempt warning remains in its collapsed
 historical detail and is not repeated against verified finite evidence.
+
+## Actual V6 acceptance — 31 December 2026, 12:13:01 MSK
+
+This dated outcome supersedes the initial source-only deployment status above:
+the exact owner-only production V6 overlay was installed and independently
+accepted (actual PASS), source commit
+`82cd2ba83ec7c1b40d6b0230e5347980b23c7f82`, tree
+`5e24c9d17e638119d7ef874777f217e079044324`.
+Independent actual receipt SHA-256:
+`1e54088638a26e1b65e5987c5af80c0193c7f7bd5b93684e2f1b82887fd40952`.
+Live portal registration plist SHA-256:
+`309d52a22f8ba2262f724d2500f1ff1c8b35443a7f6f0835848d04752922c068`.
+
+Owner GET: five 200, expected validation 400, unauthorized direct GET 403.
+The live finite block rendered OBSERVED: 3/16 verified, 2 pending, 11
+missing, 1,308 XML. Sionika unchanged; previous V5 archive remains in
+collapsed historical details. No whole-market completeness, current
+eligibility, new database write, collection or AWM activation is claimed.
+The finite owner-only read-side is now operational; future natural
+receipts update it within the admitted scope, otherwise dated fallback.
+Do not extend the finite collection window or promote overall roadmap
+closure on this receipt alone.
