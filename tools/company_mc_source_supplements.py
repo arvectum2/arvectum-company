@@ -1,6 +1,8 @@
 """Pure supplemental source-count projection for explicitly supplied project IDs."""
 import re
 
+from tools.company_mc_brief_projection import _text, _count, exact_count_tree as _same_count_tree
+
 PUBLIC_REMOTE = "public_remote_main_observed"
 ISOLATED = "isolated_local_commit_not_canonical"
 SCOPES = (PUBLIC_REMOTE, ISOLATED)
@@ -15,10 +17,6 @@ def _require(ok, message):
         raise ValueError(message)
 
 
-def _text(x):
-    return type(x) is str and bool(x.strip()) and x == x.strip()
-
-
 def _digest(x, length):
     return type(x) is str and re.fullmatch(r"[0-9a-f]{" + str(length) + r"}", x) is not None
 
@@ -31,19 +29,6 @@ def _public_source_id(value):
     _require(repo not in (".", "..") and not repo.lower().endswith(".git"),
              "public source requires canonical repository name")
     return value.lower()
-
-
-def _count(x):
-    return type(x) is int and x >= 0
-
-
-def _same_count_tree(value, expected):
-    if type(expected) is dict:
-        return (type(value) is dict and set(value) == set(expected)
-                and all(_same_count_tree(value[k], expected[k]) for k in expected))
-    if expected is None:
-        return value is None
-    return _count(value) and value == expected
 
 
 def project_source_supplements(*, registry, observations, expected_totals):
