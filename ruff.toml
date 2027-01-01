@@ -1,0 +1,9 @@
+# Optional developer lint; no CI/pre-push enforcement or dependency install.
+# Exact CLI version follows the approved Arvectum Infrastructure toolchain lock.
+# Conservative py311 floor: documented Company 3.11+ workflow and TA/DP profile.
+required-version = "==0.17.8"
+target-version = "py311"
+extend-exclude = [".venv", "data", "company_agent_runs"]
+
+[lint]
+select = ["E4", "E7", "E9", "F"]
