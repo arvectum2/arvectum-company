@@ -181,3 +181,29 @@ status, actual admitted canonical UUIDs, native tenant binding or full-market
 search is inferred. The accepted AMC port remains inactive. Next: exact
 TA canonical source/tenant binding and DP producer/SDK compatibility, then
 actual AMC admitted search/independent readback; DP WAL HOLD persists.
+
+## 01.01.2027 — F4 native catalog execution checkpoint (12:32 UTC; append-only)
+
+All F0–F6 and AMC-003 formal gates remain OPEN. Preserve the single DP
+producer / TA subject-logic-and-canonical-catalog / AMC search interface;
+do not create another market database, crawler, tenant registry or dispatch
+path. Owner participation registry and V8 dated archive filtering remain
+distinct from actual admitted market search.
+
+| Slice | Evidence now | Next executable dependency |
+|---|---|---|
+| TA /3 source successor | [PR833](https://github.com/arvectum2/tender-agent/pull/833) exact new head `ab378d5a3e5a6814553355ec373f3426a559a91d`, tree `50cdfc22d360a79f4e9ee370162ceffac50c0d36`, local/GitHub/GitVerse branch parity. Parent `b07823681ae053f050de6cf1dafb318440a843ad`; prior hosted quality job failed only at the pre-existing SOAP ZIP fixture dedup test (10,236 passed); the fixture created identical XML entries with differing wall-clock ZIP timestamps. New commit changes only the fixture helper + regression test, preserves caller-supplied special ZIP metadata and compression. Independent SOURCE GO; CP315.3 focused projection/catalog/collector 89/89 PASS. Fresh [CI run 53138468779](https://github.com/arvectum2/tender-agent/actions/runs/53138468779) still pending; no main merge or runtime activation. | Wait for exact hosted CI and applicable main-merge admission. Re-pin the previously prepared /3 inert stage (it pins old `b0782368`/tree `b1f0eee8`; do not replay it). Materialize only the accepted new source with exact source/venv/SDK manifests, independently qualify and review the /2+/3 binding, preserve actual V8/TA/ARC readiness, recoverable preimages and rollback. Only then obtain exact separate native release admission. |
+| Existing TA SaaS authorization and channel | Current source `src/main.py` installs `src/shared/api/router_registry.py`, which already includes `saas_foundation_router`. `/api/saas/me` exists in source; the existing `saas_foundation_enabled` gate can itself return 404. Previously observed native 404 does not prove the route absent, source registration missing or the actual setting's value. `src/tender_research/catalog_channel.py` is an independently tested but unmounted factory for `POST /catalog/admitted-read`; `admitted_catalog_service.py` rechecks current tenant identity/legal/role and server-controlled source scope before/after query. | On the exact qualified *isolated* release, separately validate existing SaaS feature setting and typed route using isolated non-live identities with the existing role/legal boundary, disabled/unauthenticated cases and no default public catalog mount. Before native enablement prove the actual authorized tenant/member/customer-to-organization/actor and canonical source-grant/row UUID binding, existing credentials/session (never copied from an unrelated old Pilot or into model context), transport scope and read-only operation; no guessed mapping or new grant from the evidence. Obtain native activation admission. |
+| DP source and PostgreSQL | [PR156](https://github.com/arvectum2/data-platform/pull/156) merged main `258ec05f6b67494846082ef804c730d0069c9775`, tree `05708dc99d1f0cb5206b831a8c23ff1809a39262`. Latest inactive source/wheel fixture qualification digest `ddcc32950949a830c05a723ce04dfedf2020fcf65e70e97ebc906a5854bff2da`, 46/46 focused per normal and optimized, CP315.3, PostgreSQL excluded, zero production/provider calls. Earlier legacy compatibility candidate `7a7701ecd429bb68d9124e23c19d78931a221a97` / tree `5a7597b33ad90975a7972d1b6a19b9b6be59ce67` differs from merged source; prior disposable PG trial stopped at isolation preflight, before connecting to test DB. Corrected old fixture digest `260fee79d68af585dc18a047f08a5940fa0e0cff0f63a48e9a2e52002b7382de` remains inactive (default bridge not hard no-egress). Cached PG candidate Linux ARM64 image `sha256:c590d733b2786aaecaaca441f28fc3d60c94b97c4faf9b0d2e80c2464b44f612` verified by read-only image metadata, but a cached, locked Linux CP315.3 DP runner/dependencies are unproved; host CP315.3 is not Linux proof. **HOLD_LINUX_CP315_DEPENDENCIES_UNVERIFIED.** | Pin exact intended DP source, SDK/wheels and compatible Linux CP315.3 runner/driver from already approved local artifacts; no pulls or network acquisition for this proof. Independently review a single disposable `--network none` trial in a verified isolated loopback namespace, no host ports or persistent DB mounts; fresh empty fixture, exact version and no external routes, two exact 32 structured + 10 billing cases (42 per mode), identity-scoped teardown and receipts. Until the runner/dependencies and hard isolation are proved, do not run old bridge recipe or imply PostgreSQL acceptance. DP WAL/source-health/native producer admission remain separate HOLD. |
+
+After the source/release dependencies and *actual* authorized TA source scope
+exist, bind the accepted AMC port to that same server channel, read an existing
+admitted real record and re-read with actual current tenant identity, verify
+scope drift/foreign access rejection and AMC source/date/region/method/filter
+displays only where supported by the producer. Current passive archive is only
+4/16 verified cells, 1,112 verified 44-FZ editions / 1,097 unique procedures,
+200 pending documents excluded and 11 cells missing; neither absence in this
+slice nor the V8 finite dated table establishes current market coverage.
+Sionika/Arvectum profiles must filter one shared catalog, not become source
+ACLs. No new acquisition, import, direct SQL, credentials, grants or native
+changes happened in this checkpoint.
