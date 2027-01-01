@@ -11,6 +11,7 @@ import stat
 import subprocess
 import sys
 
+from tools.company_mc_brief_projection import projection_json_bytes
 from tools.company_mc_local_board_read import _git, _unique_pairs
 from tools.company_mc_pilot_report import build_pilot_report, pilot_board_manifest
 from tools.company_mc_source_watch_summary import sanitize_source_watch_summary, _utc
@@ -51,8 +52,7 @@ def _json(raw):
 
 
 def _bytes(value):
-    return (json.dumps(value, ensure_ascii=False, sort_keys=True,
-                       separators=(",", ":"), allow_nan=False) + "\n").encode("utf-8")
+    return projection_json_bytes(value)
 
 
 def _clock():
