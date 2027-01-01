@@ -3,7 +3,7 @@ import argparse
 import hashlib
 import json
 import re
-from collections import Counter, defaultdict
+from collections import Counter
 from pathlib import Path
 
 ROW = re.compile(r"^\s*(?:[-*+]|\d+\.)\s+|^\s*\|")
@@ -26,11 +26,12 @@ def anchor_rows(raw, path):
             continue
         h = digest(line.encode("utf-8"))
         occurrences[h] += 1
+        is_row = bool(ROW.match(line))
         rows.append({"anchor": f"{path}:{h}:{occurrences[h]}",
                      "line": line_no,
-                     "markers": MARK.findall(line) if ROW.match(line) else [],
+                     "markers": MARK.findall(line) if is_row else [],
                      "native_id_mentions": sorted(set(NATIVE.findall(line))),
-                     "kind": "list_or_table" if ROW.match(line) else "other"})
+                     "kind": "list_or_table" if is_row else "other"})
     return rows
 
 
@@ -38,8 +39,8 @@ def inspect(raw, entry, baseline=True):
     s = raw.decode("utf-8").splitlines()
     markers = [m for line in s if ROW.match(line) for m in MARK.findall(line)]
     stats = {"lines": len(s), "checkbox_occurrences": len(markers),
-             "list_rows": sum(bool(re.match(r"^\s*(?:[-*+]|\d+\.)\s+", l)) for l in s),
-             "table_rows": sum(bool(re.match(r"^\s*\|", l)) for l in s)}
+             "list_rows": sum(bool(re.match(r"^\s*(?:[-*+]|\d+\.)\s+", line)) for line in s),
+             "table_rows": sum(bool(re.match(r"^\s*\|", line)) for line in s)}
     if baseline and (digest(raw) != entry["sha256"] or any(stats[k] != entry[k] for k in stats)):
         raise ValueError(f"baseline mismatch: {entry['path']}")
     return {"path": entry["path"], "sha256": digest(raw), **stats,
