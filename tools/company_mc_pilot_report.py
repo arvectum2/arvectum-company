@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 import sys
 
-from tools.company_mc_brief_projection import EXAMINED, project_brief_counts, _text as _label, _count
+from tools.company_mc_brief_projection import EXAMINED, project_brief_counts, _text as _label, _count, projection_json_bytes as _bytes
 from tools.company_mc_local_board_read import observe_local_boards
 from tools.company_mc_supplied_board_receipts import _receipt_index
 
@@ -31,10 +31,6 @@ def _require(ok, message):
 
 def _oid(x, n=40):
     return type(x) is str and re.fullmatch(rf"[a-f0-9]{{{n}}}", x) is not None
-
-
-def _bytes(x):
-    return (json.dumps(x, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n").encode("utf-8")
 
 
 def _digest(raw):

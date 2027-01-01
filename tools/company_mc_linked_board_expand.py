@@ -10,8 +10,8 @@ import re
 import sys
 from urllib.parse import urlsplit
 
-from tools.company_mc_brief_projection import project_brief_counts, NO_BOARD, _text, _count
-from tools.company_mc_source_supplements import project_source_supplements, PUBLIC_REMOTE, ISOLATED
+from tools.company_mc_brief_projection import project_brief_counts, NO_BOARD, _text, _count, projection_json_bytes as _json_bytes
+from tools.company_mc_source_supplements import project_source_supplements, PUBLIC_REMOTE
 
 _SCOPE = "public_remote_pinned_linked_integration_or_review_board"
 _MARKS = ("open", "checked_unverified", "unknown_duplicate_id", "unknown_marker")
@@ -36,10 +36,6 @@ def _path(x):
 def _utc_date(x):
     _require(type(x) is str and re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z", x), "invalid observation UTC")
     return datetime.fromisoformat(x.replace("Z", "+00:00")).date().isoformat()
-
-
-def _json_bytes(x):
-    return (json.dumps(x, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n").encode("utf-8")
 
 
 def _digest(raw):

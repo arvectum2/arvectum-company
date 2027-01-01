@@ -1,4 +1,5 @@
 """Pure projection of explicitly supplied partial project-source observations."""
+import json
 import re
 
 EXAMINED = "examined_native_boards_partial"
@@ -33,6 +34,11 @@ def exact_count_tree(value, expected):
     if expected is None:
         return value is None
     return _count(value) and value == expected
+
+
+def projection_json_bytes(x):
+    """Exact established compact UTF-8 bytes for offline AMC projections."""
+    return (json.dumps(x, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n").encode("utf-8")
 
 
 def project_brief_counts(*, registry, observations, expected_totals):
