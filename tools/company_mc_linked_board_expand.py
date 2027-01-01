@@ -10,7 +10,7 @@ import re
 import sys
 from urllib.parse import urlsplit
 
-from tools.company_mc_brief_projection import project_brief_counts, NO_BOARD
+from tools.company_mc_brief_projection import project_brief_counts, NO_BOARD, _text, _count
 from tools.company_mc_source_supplements import project_source_supplements, PUBLIC_REMOTE, ISOLATED
 
 _SCOPE = "public_remote_pinned_linked_integration_or_review_board"
@@ -24,16 +24,8 @@ def _require(ok, message):
         raise ValueError(message)
 
 
-def _count(x):
-    return type(x) is int and x >= 0
-
-
 def _oid(x, n=40):
     return type(x) is str and re.fullmatch(rf"[a-f0-9]{{{n}}}", x) is not None
-
-
-def _text(x):
-    return type(x) is str and bool(x.strip()) and x == x.strip()
 
 
 def _path(x):

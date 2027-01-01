@@ -25,6 +25,16 @@ def _count(x):
     return type(x) is int and x >= 0
 
 
+def exact_count_tree(value, expected):
+    """Compare projection count trees; unknown is not zero, bool is not int."""
+    if type(expected) is dict:
+        return (type(value) is dict and set(value) == set(expected)
+                and all(exact_count_tree(value[k], expected[k]) for k in expected))
+    if expected is None:
+        return value is None
+    return _count(value) and value == expected
+
+
 def project_brief_counts(*, registry, observations, expected_totals):
     """Compare provided identities and counts; never discover or verify sources.
 
@@ -86,14 +96,6 @@ def project_brief_counts(*, registry, observations, expected_totals):
                    roadmap_sources_observed=total("roadmap_sources_observed"),
                    coverage_counts={k: sum(x["coverage"] == k for x in cards)
                                     for k in _COVERAGE})
-    # Plain equality alone would let booleans or floats equal integer counts.
-    def exact_count_tree(value, expected):
-        if type(expected) is dict:
-            return (type(value) is dict and set(value) == set(expected)
-                    and all(exact_count_tree(value[k], expected[k]) for k in expected))
-        if expected is None:
-            return value is None
-        return _count(value) and value == expected
     _require(exact_count_tree(expected_totals, summary), "aggregate conservation failure")
     return dict(coverage="partial", cards=cards, summary=summary,
                 actual_acceptance_verified=False, complete_company_coverage=False)
