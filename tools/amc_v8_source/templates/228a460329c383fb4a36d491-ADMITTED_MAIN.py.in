@@ -1,0 +1,78 @@
+def admitted_main(args):
+    need(args==["--validate-only"] or len(args)==2 and args[0] in ("--serve-active","--serve-readonly","--verify-ready","--validate-package","--validate-inactive-package"))
+    p,cfg,ab,tech,raw,catalog=admitted()
+    if args==["--validate-only"] or args[0] in ("--validate-package","--validate-inactive-package"):
+        if args[0]=="--validate-package":approved_package(p,args[1])
+        elif args[0]=="--validate-inactive-package":package_contract(p,args[1])
+        for key in ("positive19_admission","positive19_live_scope","positive19_read_callbacks","positive19_plan","positive19_registrar"):actual_file(p[key],p[key+"_sha256"])
+        from src.modules.owner_manual_register import service
+        principal=service.OwnerPrincipal("arvectum","amc-owner:"+cfg["owner_login_sha256"][:24],"owner",frozenset())
+        need(callable(coverage_factory(p,{},principal,False)))
+        print(json.dumps({"state":"AMC_COVERAGE133_CANDIDATE_VALIDATED_NO_DB","catalog_version":catalog.version,"fields":len(catalog.fields),"strict_owner_ui":True,"no_live_change":True,"no_db_write":True}))
+        return
+    seed,activation,factory,adm=active_ready(p,cfg,args[1]);active=adm["mode"]=="normal"
+    need(args[0]=="--verify-ready" or args[0]==("--serve-active" if active else "--serve-readonly"))
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.exc import IntegrityError
+    from amc_a4_batch_owner_server import handler_for,HTTPServer
+    from tools.company_mc_owner_registry_bridge import OwnerBinding,compose_postgres_owner_registry
+    from src.modules.owner_manual_register import service,schemas,handoff,analysis_service,analysis_schemas,owner_ui_policy
+    from tools.company_mc_owner_analysis_bridge import LocalAnalysisPort
+    from ops.continuity import contract_master,contract_master_pg
+    from ops.owned_site import contract_master_publish
+    from psycopg.pq import TransactionStatus
+    connect_args={"connect_timeout":5}
+    if not active:connect_args["options"]="-c default_transaction_read_only=on"
+    engine=create_engine(role_url(p),hide_parameters=True,echo=False,pool_pre_ping=True,pool_size=2,max_overflow=0,connect_args=connect_args)
+    try:
+        if not active:
+            with engine.connect() as conn:
+                need(conn.exec_driver_sql("SHOW default_transaction_read_only").scalar_one()=="on")
+                need(conn.exec_driver_sql("SHOW transaction_read_only").scalar_one()=="on")
+        current=dict(p,schema_revision=p["coverage133_schema_revision"],required_tables=p["coverage133_required_tables"])
+        result=db_readback(engine,current);need(result["owner_tenders"]>=activation["post_owner_count"] and result["contracts"]>=activation["post_contract_count"])
+        if args[0]=="--verify-ready":
+            result.update(state="AMC_COVERAGE133_READY_READONLY_PREFLIGHT",catalog_version=catalog.version,fields=len(catalog.fields),approval_enabled=active,no_db_write=True)
+            print(json.dumps(result));return
+        current_registration=registration_factory(p,adm,result)
+        sessions=sessionmaker(bind=engine,expire_on_commit=False)
+        owner_hash=cfg["owner_login_sha256"];principal=service.OwnerPrincipal("arvectum","amc-owner:"+owner_hash[:24],"owner",frozenset())
+        owner=OwnerBinding("arvectum",principal.actor_id,owner_hash,reconciled_banner(seed,result))
+        writer=handoff.ContractWriterPrincipal("arvectum","amc-internal-awm-contract-writer","awm_contract_writer")
+        clock=lambda:datetime.now(timezone.utc)
+        def publisher(binding):
+            need(binding==owner and active)
+            with sessions() as session:
+                with session.begin():
+                    c=session.connection();c.exec_driver_sql("SET TRANSACTION READ ONLY")
+                    driver=c.connection.driver_connection;need(driver.info.transaction_status==TransactionStatus.INTRANS)
+                    repo=contract_master_pg.PostgresRepository(driver)
+                    return contract_master_publish.publish_committed(repo,Path(ab["snapshot_directory"]),organization_id="arvectum",
+                        technical_customers=tech,current_bindings=ab["current_bindings"],expected_binding_sha256=ab["binding_sha256"],clock=clock)
+        reg=compose_postgres_owner_registry(binding=owner,principal=principal,session_factory=sessions,ta_service=service,command_model=schemas.Command,
+            clock=clock,conflict_errors=(IntegrityError,),awm_domain=contract_master,awm_repository=contract_master_pg.PostgresRepository,
+            handoff_module=handoff,writer_principal=writer,after_contract_commit=publisher if active else None,ranking_enabled=True,
+            owner_ui_policy=owner_ui_policy if active else None,owner_ui_catalog=catalog if active else None,append_authority_factory=factory,
+            protected_mutations_required=True)
+        analysis=LocalAnalysisPort(binding=owner,principal=principal,session_factory=sessions,registry_service=service,analysis_service=analysis_service,
+            analysis_schemas=analysis_schemas,catalog=catalog,catalog_raw=raw,catalog_sha=p["append132_catalog_sha256"],clock=clock,conflict_errors=(IntegrityError,),
+            catalog_version="1.2.0",owner_ui_policy=owner_ui_policy if active else None,append_authority_factory=factory,protected_mutations_required=True,
+            coverage_enabled=True,coverage_read_factory=coverage_factory_current(p,adm,principal,active,current_registration,base_admission_sha256,positive_registration_sha256))
+        need(reg.protected_mutations_required is True and analysis.protected_mutations_required is True)
+        if active:
+            need(reg.protected_enabled and reg.append_enabled and analysis.protected_enabled and analysis.append_enabled)
+            from tools.company_mc_owner_tender_approvals import OwnerReviewBinding
+            from tools.company_mc_owner_tender_approval_ipc import UnixTenderApprovalPort
+            approval=UnixTenderApprovalPort(binding=OwnerReviewBinding(owner_hash,principal.actor_id),socket_path=p["review_socket_path"],key_path=p["review_key_path"],clock=clock)
+            from amc_a4_batch_service import OwnerBatchApprovalService,BatchLedger
+            batch=OwnerBatchApprovalService(binding=approval.binding,port=approval,registry_port=reg.tenders,host=cfg["host"],ledger=BatchLedger(batch_ledger_path),clock=clock,won_scope=batch_won_scope())
+            reg._publish_after_commit()
+            handler=handler_for(cfg,registry_service=reg,analysis_service=analysis,tender_approval_service=approval,tender_batch_approval_service=batch)
+        else:handler=read_only_handler(cfg,reg,analysis)
+        initial=reg.snapshot();need(len(initial.tenders)>=activation["post_owner_count"] and len(initial.contracts)>=activation["post_contract_count"])
+        print(json.dumps({"state":"AMC_COVERAGE133_PROTECTED_PLUS_APPEND_LOOPBACK" if active else "AMC_COVERAGE133_READ_ONLY_FALLBACK_LOOPBACK",
+            "owner_scope":"arvectum","tenders":len(initial.tenders),"contracts":len(initial.contracts),"fields":len(catalog.fields),
+            "strict_owner_ui":True,"approval_enabled":active,"read_only":not active,"no_db_write_at_startup":True}),flush=True)
+        HTTPServer(("AMC_PRIVATE_SLOT_000000_",cfg["listen_port"]),handler).serve_forever()
+    finally:engine.dispose()

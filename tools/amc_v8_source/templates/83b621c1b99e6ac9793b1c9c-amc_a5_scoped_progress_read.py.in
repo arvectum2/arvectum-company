@@ -1,0 +1,31 @@
+"""Read only the exact separately admitted historical R5/R2 source pair.
+
+Imported by the native owner-only home after V5 admission. No write, source
+dispatch, new publication, browser input, or new authority. Every call binds
+the original canonical historical archive to the current independently read
+archive and recomputes age against the actual observation clock.
+"""
+from pathlib import Path
+import os,stat,hashlib
+from amc_a5_partial_attempt import parse_admitted_progress_chain,validate_against_archive
+HERE=Path(__file__).resolve(strict=True).parent
+FILES=('ORIGINAL-PROGRESS-DRAFT.json','CONTINUATION-PROGRESS-DRAFT.json')
+PINS=('AMC_PRIVATE_SLOT_000000_','AMC_PRIVATE_SLOT_000001_')
+def need(ok):
+    if not ok:raise ValueError('scoped source not admitted')
+def sig(v):return (v.st_dev,v.st_ino,v.st_uid,v.st_mode,v.st_nlink,v.st_size,v.st_mtime_ns,v.st_ctime_ns)
+def exact(name,pin):
+    need(HERE.is_absolute() and HERE.resolve(strict=True)==HERE)
+    root=HERE.lstat();need(root.st_uid==os.geteuid() and stat.S_ISDIR(root.st_mode) and stat.S_IMODE(root.st_mode)==0o700)
+    path=HERE/name;before=path.lstat()
+    need(path.resolve(strict=True)==path and before.st_uid==root.st_uid and before.st_nlink==1 and stat.S_ISREG(before.st_mode) and stat.S_IMODE(before.st_mode)==0o600 and 0<before.st_size<=131072)
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    with os.fdopen(fd,'rb') as f:
+        need(sig(os.fstat(f.fileno()))==sig(before));raw=f.read(before.st_size+1)
+        need(len(raw)==before.st_size and sig(os.fstat(f.fileno()))==sig(before))
+    need(sig(path.lstat())==sig(before) and hashlib.sha256(raw).hexdigest()==pin)
+    return raw
+def read_progress(archive,now):
+    raw=[exact(n,p) for n,p in zip(FILES,PINS)]
+    view=parse_admitted_progress_chain(raw[0],PINS[0],raw[1],PINS[1],now)
+    return validate_against_archive(view,archive,now)

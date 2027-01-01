@@ -1,0 +1,518 @@
+"""Private R7 owner registry candidate launcher. Validate-only does not connect a DB.
+No migration, role creation, external submission, scheduler or public exposure."""
+import hashlib,json,os,stat,sys,subprocess,shlex,re,runpy,types
+from pathlib import Path
+from datetime import datetime,timezone
+H=Path(__file__).resolve().parent
+POLICY_PIN='AMC_PRIVATE_SLOT_000000_'
+def need(ok):
+    if not ok:raise RuntimeError("registry wiring not admitted")
+def sha(b):return hashlib.sha256(b).hexdigest()
+def state(s):return (s.st_dev,s.st_ino,s.st_uid,s.st_mode,s.st_nlink,s.st_size,s.st_mtime_ns,s.st_ctime_ns)
+def private(path,pin=None,limit=262144):
+    p=Path(path);s=p.lstat()
+    need(p.resolve(strict=True)==p and stat.S_ISREG(s.st_mode) and s.st_uid==os.geteuid() and stat.S_IMODE(s.st_mode)==0o600 and s.st_nlink==1 and 0<s.st_size<=limit)
+    fd=os.open(p,os.O_RDONLY|os.O_NOFOLLOW)
+    with os.fdopen(fd,"rb") as f:
+        a=os.fstat(f.fileno());need(state(a)==state(s));b=f.read(limit+1);need(len(b)==s.st_size and state(os.fstat(f.fileno()))==state(a))
+    need(state(p.lstat())==state(s) and (pin is None or sha(b)==pin));return b
+def unique(pairs):
+    d={}
+    for k,v in pairs:need(k not in d);d[k]=v
+    return d
+def jread(path,pin=None):return json.loads(private(path,pin),object_pairs_hook=unique)
+def ghead(path,expected):
+    p=Path(path);need(p.resolve(strict=True)==p)
+    cmd=["/usr/bin/git","-C",str(p)]
+    need(subprocess.check_output(cmd+["rev-parse","HEAD"]).decode().strip()==expected)
+    need(not subprocess.check_output(cmd+["status","--porcelain","--untracked-files=no"]))
+def role_url(p):
+    from sqlalchemy.engine import make_url
+    raw=private(p["db_env"],limit=16384).decode("utf-8")
+    active=[line.strip() for line in raw.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+    need(len(active)==1 and active[0].startswith("AI_CORP_DATABASE_URL="))
+    values=shlex.split(active[0].partition("=")[2],comments=False,posix=True);need(len(values)==1)
+    url=make_url(values[0]);need(url.drivername=="postgresql+psycopg" and url.database==p["database"] and url.username==p["role"] and url.host==p["host"] and url.port==p["port"] and bool(url.password) and not url.query)
+    return url
+def binding(p):
+    b=jread(p["db_binding"])
+    expect={"schema":"ta.owner-registry-db-binding/1","database":p["database"],"role":p["role"],
+      "database_binding_sha256":p["expected_db_fingerprint"],"server_major":p["server_major"],"schema_revision":p["schema_revision"],
+      "ta_source_release":p["ta_release"],"required_tables":p["required_tables"],"admitted":True}
+    need(type(b) is dict and set(b)==set(expect) and b==expect and b["admitted"] is True)
+def seed_receipt(p):
+    v=jread(p["seed_receipt"]);a=jread(p["activation_receipt"])
+    need(a["schema"]=="ta.owner-register-database-activation/1" and a["head"]==p["schema_revision"] and a["dedicated_role"]==p["role"] and a["database_binding_sha256"]==p["expected_db_fingerprint"] and a["schema_verified"] is True and a["service_switch_performed"] is False)
+    need(type(a["backup_sha256"]) is str and len(a["backup_sha256"])==64 and all(c in "0123456789abcdef" for c in a["backup_sha256"]))
+    need(v["schema"]=="ta.owner-register-seed-receipt/1" and v["seed_scope_sha256"]==p["seed_scope_sha256"] and v["package_sha256"]==a["package_sha256"])
+    need(len(v["package_sha256"])==64 and all(c in "0123456789abcdef" for c in v["package_sha256"]))
+    need(type(v["ta_count"]) is int and v["ta_count"]==11 and type(v["held"]) is int and v["held"]==1 and v["ta_archived"]==2 and v["awm_count"]==4 and v["awm_unlinked"]==4 and v["effective_card_revision"]==2 and v["handoffs"]==0 and v["monitor_activation"] is False)
+    stamp=datetime.fromisoformat(v["completed_utc"]);db_stamp=datetime.fromisoformat(a["completed_utc"]);need(stamp.utcoffset() is not None and db_stamp.utcoffset() is not None and db_stamp<=stamp<=datetime.now(timezone.utc))
+    return v
+def analysis_binding(p):
+    # Verify all original immutable DB129 and seed receipts, then separately admit
+    # the additive DB130 activation. Never overwrite/update old evidence.
+    private(p["db_binding"],p["prior_db_binding_sha256"])
+    private(p["activation_receipt"],p["prior_database_activation_receipt_sha256"])
+    private(p["seed_receipt"],p["seed_receipt_sha256"])
+    b=jread(p["analysis_db_binding"]);a=jread(p["analysis_activation_receipt"])
+    expect={"schema":"ta.owner-registry-analysis-db-binding/1","database":p["database"],"role":p["role"],
+        "database_binding_sha256":p["expected_db_fingerprint"],"server_major":p["server_major"],
+        "schema_revision":p["analysis_schema_revision"],"ta_source_release":p["analysis_ta_release"],
+        "required_tables":p["analysis_required_tables"],"admitted":True,"prior_db_binding_sha256":p["prior_db_binding_sha256"],
+        "catalog_sha256":p["catalog_sha256"]}
+    need(type(b) is dict and set(b)==set(expect) and b==expect)
+    fixed={"schema":"ta.owner-analysis-database-activation/1","prior_db_binding_sha256":p["prior_db_binding_sha256"],
+        "prior_database_activation_receipt_sha256":p["prior_database_activation_receipt_sha256"],"seed_receipt_sha256":p["seed_receipt_sha256"],
+        "database_binding_sha256":p["expected_db_fingerprint"],"head":p["analysis_schema_revision"],
+        "ta_source_release":p["analysis_ta_release"],"catalog_sha256":p["catalog_sha256"],"schema_verified":True,"role_grants_verified":True}
+    need(type(a) is dict and all(a.get(k)==v for k,v in fixed.items()))
+    for k in ("package_sha256","backup_sha256","owner_identity_revision_sha256"):
+        v=a[k];need(type(v) is str and len(v)==64 and all(c in "0123456789abcdef" for c in v))
+    need(type(a["prior_owner_count"]) is int and a["prior_owner_count"]>=12 and a["post_owner_count"]==a["prior_owner_count"])
+    t=datetime.fromisoformat(a["completed_utc"]);seed=datetime.fromisoformat(jread(p["seed_receipt"])["completed_utc"]);need(seed<=t<=datetime.now(timezone.utc))
+    return a
+
+def db_readback(engine,p,initial=False):
+    # Metadata only, using the dedicated role, not the legacy superuser.
+    with engine.connect() as c:
+      with c.begin():
+        c.exec_driver_sql("SET TRANSACTION READ ONLY")
+        r=c.exec_driver_sql("SELECT current_database(), current_user, current_setting('server_version_num')::int, pg_is_in_recovery(), rolsuper, rolcreatedb, rolcreaterole, rolinherit, rolreplication, rolbypassrls, rolcanlogin FROM pg_roles WHERE rolname=current_user").one()
+        need(r[0]==p["database"] and r[1]==p["role"] and 190000<=r[2]<200000 and not any(r[3:10]) and r[10] is True)
+        oid=c.exec_driver_sql("SELECT oid::text FROM pg_database WHERE datname=current_database()").scalar_one()
+        sid=c.exec_driver_sql("SELECT system_identifier::text FROM pg_control_system()").scalar_one()
+        fingerprint=sha(json.dumps([r[0],r[1],oid,sid],separators=(",",":")).encode());need(fingerprint==p["expected_db_fingerprint"])
+        need(c.exec_driver_sql("SELECT version_num FROM public.alembic_version").scalars().all()==[p["schema_revision"]])
+        for table in p["required_tables"]:need(c.exec_driver_sql("SELECT to_regclass(%s) IS NOT NULL",(table,)).scalar_one() is True)
+        tenders=c.exec_driver_sql("SELECT count(*) FROM public.owner_manual_tenders WHERE organization_id=%s",("arvectum",)).scalar_one()
+        contracts=c.exec_driver_sql("SELECT count(*) FROM awm_contracts.contracts WHERE organization_id=%s",("arvectum",)).scalar_one()
+        need(tenders>=p["minimum_initial_tenders"] and contracts>=p["minimum_initial_contracts"])
+        if initial:
+            archived=c.exec_driver_sql("SELECT count(*) FROM public.owner_manual_tenders WHERE organization_id=%s AND archived_at IS NOT NULL",("arvectum",)).scalar_one()
+            unlinked=c.exec_driver_sql("SELECT count(*) FROM awm_contracts.contracts WHERE organization_id=%s AND deal_id IS NULL",("arvectum",)).scalar_one()
+            handoffs=c.exec_driver_sql("SELECT count(*) FROM public.owner_contract_handoffs WHERE organization_id=%s",("arvectum",)).scalar_one()
+            need((tenders,archived,contracts,unlinked,handoffs)==(11,2,4,4,0))
+    return {"state":"DEDICATED_ROLE_DB_READBACK_PASS","owner_tenders":tenders,"contracts":contracts,"server_major":19,"schema_revision":p["schema_revision"],"no_db_write":True}
+
+def reconciled_banner(seed,result):
+    # Preserve the immutable initial seed receipt; reconcile only an exact held
+    # outcome witness bound to the actual owner registry count. Never guess from counts.
+    prefix="Арвектум · Начальный импорт: 11 записей."
+    try:
+        v=jread("AMC_PRIVATE_SLOT_000001_","AMC_PRIVATE_SLOT_000002_")
+        t=datetime.fromisoformat(v["recorded_utc"]);start=datetime.fromisoformat(seed["completed_utc"])
+        need(v["schema"]=="ta.owner-row5-activation-final/1" and v["state"]=="OPERATIONAL" and v["owner_tenders"]==12 and v["archived"]==2 and v["awm_contracts"]==4 and v["new_deal"] is False and v["handoff_count"]==0 and v["history_preserved"] is True and v["maintenance_lock_released"] is True and v["external_requests"] is False and v["daily_preflight"]=="PASS_READ_ONLY" and start<=t<=datetime.now(timezone.utc))
+        need(result["state"]=="DEDICATED_ROLE_DB_READBACK_PASS" and result["owner_tenders"]>=12 and result["contracts"]>=4)
+        return prefix+" Оставшаяся строка сверена и связана с существующей закупкой; дубликат не создан."
+    except (OSError,ValueError,RuntimeError,KeyError,TypeError):
+        return prefix+" Статус последующей сверки сейчас не подтверждён."
+
+def pin(v,n=64):
+    return type(v) is str and len(v)==n and all(c in "0123456789abcdef" for c in v)
+
+def admitted():
+    need(os.geteuid()==501 and sys.version_info[:3]==(3,15,3) and stat.S_IMODE(H.stat().st_mode)==0o700)
+    p=jread(H/'WIRING-POLICY.private.json',POLICY_PIN)
+    need(p["schema"]=="amc.owner-coverage133-wiring-policy/1" and p["allowed_organizations"]==["arvectum"]
+         and p["role"]=="arvectum_owner_registry" and sys.executable==p["coverage133_python"]
+         and p["publication_policy"]=="STARTUP_AND_AFTER_COMMITTED_MUTATION_ONLY_NO_SCHEDULER")
+    for k in ("owner_config","ta_stage_receipt","awm_binding","role_proposal","analysis_stage_receipt","approval_policy","application_source_receipt"):
+        private(p[k],p[k+"_sha256"])
+    private(p["analysis_db_binding"],p["prior_analysis_db_binding_sha256"])
+    private(p["analysis_activation_receipt"],p["prior_analysis_activation_receipt_sha256"])
+    overlay=jread(p["ui_overlay_receipt"],p["ui_overlay_receipt_sha256"])
+    need(overlay["schema"]=="amc.owner-coverage133-overlay/1" and overlay["source_commit"]==p["owner_ui_source_commit"] and overlay["runtime_manifest_sha256"]==p["runtime_manifest_sha256"] and overlay["prior_runtime_manifest_sha256"]==p["prior_runtime_manifest_sha256"] and overlay["runtime_files"]==45 and len(overlay["changed"])==2)
+    manifest=jread(p["runtime_manifest"],p["runtime_manifest_sha256"])
+    runtime=Path(p["runtime_root"]);need(runtime==Path(p["runtime_manifest"]).parent/"runtime" and len(manifest)==45)
+    need(stat.S_IMODE(runtime.stat().st_mode)==0o700 and stat.S_IMODE((runtime/"tools").stat().st_mode)==0o700)
+    for name,h in manifest.items():
+        pp=Path(name);need(pp.parts and pp.parts[0]=="runtime" and not pp.is_absolute() and ".." not in pp.parts and pin(h))
+        private(runtime.parent/pp,h)
+    need({str(x.relative_to(runtime.parent)) for x in runtime.rglob("*") if x.is_file()}==set(manifest))
+    stage=jread(p["coverage133_stage_receipt"],p["coverage133_stage_receipt_sha256"])
+    expect={"schema":"ta.owner-coverage133-native-stage/1","state":"INACTIVE_SOURCE_AND_VENV_ONLY","candidate_source_commit":p["coverage133_source_commit"],"candidate_source_tree":p["coverage133_source_tree"],"source_root":p["coverage133_source"],"venv_path":p["coverage133_venv"],"source_manifest":p["coverage133_source_manifest"],"source_manifest_sha256":p["coverage133_source_manifest_sha256"],"files":p["coverage133_source_files"],"schema_revision":p["coverage133_schema_revision"],"no_live_change":True}
+    need(type(stage) is dict and set(stage)==set(expect)|{"venv_parity_sha256"} and all(type(stage[k]) is type(v) and stage[k]==v for k,v in expect.items()) and pin(stage["venv_parity_sha256"]))
+    need(Path(sys.prefix)==Path(p["coverage133_venv"]))
+    m=json.loads(private(p["coverage133_source_manifest"],p["coverage133_source_manifest_sha256"],limit=4_000_000),object_pairs_hook=unique)
+    selected=p["coverage133_source"];root=Path(selected);cmd=["/usr/bin/git","-C",selected]
+    ghead(selected,p["coverage133_source_commit"]);ghead(p["awm_source"],p["awm_publisher_revision"])
+    need(set(m)=={"source_commit","tree","files"} and m["source_commit"]==p["coverage133_source_commit"]
+        and m["tree"]==p["coverage133_source_tree"] and len(m["files"])==p["coverage133_source_files"]==4442
+        and subprocess.check_output(cmd+["rev-parse","HEAD^{tree}"]).decode().strip()==m["tree"])
+    need(not subprocess.check_output(cmd+["status","--porcelain","--untracked-files=all"]))
+    need(not subprocess.check_output(cmd+["ls-files","--others","--ignored","--exclude-standard"]))
+    tracked={x for x in subprocess.check_output(cmd+["ls-files","-z"]).decode("utf-8").split("\0") if x}
+    names=set()
+    for row in m["files"]:
+        need(type(row) is dict and set(row)=={"path","git_mode","sha256"} and pin(row["sha256"]) and row["git_mode"] in ("100644","100755","120000"))
+        rel=Path(row["path"]);need(not rel.is_absolute() and ".." not in rel.parts and str(rel)==row["path"] and row["path"] not in names)
+        names.add(row["path"]);f=root/rel;st=f.lstat();need(f.parent.resolve(strict=True)==f.parent and st.st_uid==os.geteuid())
+        if row["git_mode"]=="120000":
+            need(stat.S_ISLNK(st.st_mode));b=os.readlink(f).encode("utf-8")
+        else:
+            need(f.resolve(strict=True)==f and stat.S_ISREG(st.st_mode) and st.st_nlink==1
+                and bool(st.st_mode&0o111)==(row["git_mode"]=="100755") and stat.S_IMODE(st.st_mode)&0o022==0)
+            fd=os.open(f,os.O_RDONLY|os.O_NOFOLLOW)
+            with os.fdopen(fd,"rb") as fp:
+                need(state(os.fstat(fp.fileno()))==state(st));b=fp.read();need(state(os.fstat(fp.fileno()))==state(st))
+        need(state(f.lstat())==state(st) and sha(b)==row["sha256"])
+    need(names==tracked and len(names)==4442)
+    sys.path[:0]=[p["runtime_root"],selected,p["awm_source"]]
+    from tools.company_mc_owner_server import config_from
+    from src.modules.owner_manual_register import analysis_catalog,owner_ui_policy,append_ipc,service,analysis_service,coverage_service,coverage_query
+    need(all(Path(x.__file__).resolve().is_relative_to(root) for x in (analysis_catalog,owner_ui_policy,append_ipc,service,analysis_service,coverage_service,coverage_query)))
+    from tools.company_mc_owner_analysis import catalog_specs
+    raw=analysis_catalog.CATALOG_V12_PATH.read_bytes();catalog=analysis_catalog.load_catalog_version("1.2.0")
+    need(catalog.version=="1.2.0" and catalog.sha256==sha(raw)==p["append132_catalog_sha256"]
+        and len(catalog_specs(raw,p["append132_catalog_sha256"],catalog_version="1.2.0"))==175)
+    need(callable(owner_ui_policy.stage_owner_ui_registry) and callable(owner_ui_policy.stage_owner_ui_analysis)
+        and callable(owner_ui_policy.verify_owner_ui_readback))
+    from ops.owned_site import contract_master_publish
+    cfg=config_from(Path(p["owner_config"]).parent)
+    need(cfg["listen_port"]==18882 and cfg["host"].endswith(".ts.net:9446"))
+    awm=jread(p["awm_binding"],p["awm_binding_sha256"]);tech=tuple(tuple(x) for x in awm["technical_customers"])
+    need(awm["organization_id"]=="arvectum" and len(tech)==4 and contract_master_publish.binding_pin("arvectum",tech,awm["current_bindings"])==awm["binding_sha256"])
+    role=jread(p["role_proposal"],p["role_proposal_sha256"]);need(role["expected_database_binding_sha256"]==p["expected_db_fingerprint"] and role["role"]==p["role"])
+    historical_approval(p)
+    return p,cfg,awm,tech,raw,catalog
+def append132_binding(p,db_pin,activation_pin):
+    need(db_pin==p["existing_append132_binding_sha256"] and activation_pin==p["existing_append132_activation_sha256"])
+    binding(p);seed=seed_receipt(p);analysis_binding(p)
+    b=jread(p["append132_db_binding"],db_pin);a=jread(p["append132_activation_receipt"],activation_pin)
+    expect={"schema":"ta.owner-append132-db-binding/1","database":p["database"],"role":p["role"],
+        "database_binding_sha256":p["expected_db_fingerprint"],"server_major":19,
+        "schema_revision":p["append132_schema_revision"],"ta_source_release":p["append132_source_commit"],
+        "required_tables":p["append132_required_tables"],"admitted":True,
+        "prior_analysis_db_binding_sha256":p["prior_analysis_db_binding_sha256"],"catalog_sha256":p["append132_catalog_sha256"]}
+    need(type(b) is dict and set(b)==set(expect) and all(type(b[k]) is type(v) and b[k]==v for k,v in expect.items()))
+    fixed={"schema":"ta.owner-append132-database-activation/1",
+        "prior_analysis_db_binding_sha256":p["prior_analysis_db_binding_sha256"],
+        "prior_analysis_activation_receipt_sha256":p["prior_analysis_activation_receipt_sha256"],
+        "database_binding_sha256":p["expected_db_fingerprint"],"head":p["append132_schema_revision"],
+        "ta_source_release":p["append132_source_commit"],"catalog_sha256":p["append132_catalog_sha256"],
+        "schema_verified":True,"role_grants_verified":True,"preexisting_rows_preserved":True,"preimage_tables_empty":True}
+    extras={"package_sha256","backup_sha256","prior_owner_count","post_owner_count","prior_contract_count","post_contract_count","completed_utc"}
+    need(type(a) is dict and set(a)==set(fixed)|extras and all(type(a[k]) is type(v) and a[k]==v for k,v in fixed.items()))
+    need(a["package_sha256"]==p["existing_db_activation_package_sha256"] and pin(a["backup_sha256"]))
+    for k in ("owner","contract"):
+        need(type(a["prior_"+k+"_count"]) is int and a["prior_"+k+"_count"]==a["post_"+k+"_count"] and a["prior_"+k+"_count"]>=0)
+    prior=jread(p["analysis_activation_receipt"],p["prior_analysis_activation_receipt_sha256"])
+    when=datetime.fromisoformat(a["completed_utc"]);need(datetime.fromisoformat(prior["completed_utc"])<=when<=datetime.now(timezone.utc))
+    return seed,a
+
+def actual_file(path,expected):
+    q=Path(path);s=q.lstat()
+    need(q.resolve(strict=True)==q and stat.S_ISREG(s.st_mode) and s.st_uid==os.geteuid()
+         and s.st_nlink==1 and stat.S_IMODE(s.st_mode)&0o022==0 and 0<s.st_size<=8_000_000)
+    fd=os.open(q,os.O_RDONLY|os.O_NOFOLLOW)
+    with os.fdopen(fd,"rb") as f:
+        need(state(os.fstat(f.fileno()))==state(s));b=f.read(8_000_001);need(state(os.fstat(f.fileno()))==state(s))
+    need(len(b)==s.st_size and state(s)==state(q.lstat()) and sha(b)==expected)
+    return b
+
+def socket_identity(v,path):
+    need(type(v) is dict and set(v)=={"path","dev","ino","mode"} and v["path"]==path
+        and type(v["dev"]) is int and type(v["ino"]) is int and type(v["mode"]) is int and v["mode"]==0o600)
+    q=Path(path);s=q.lstat();d=q.parent.lstat()
+    need(q.resolve(strict=True)==q and stat.S_ISSOCK(s.st_mode) and s.st_uid==os.geteuid() and stat.S_IMODE(s.st_mode)==0o600
+        and stat.S_ISDIR(d.st_mode) and d.st_uid==os.geteuid() and stat.S_IMODE(d.st_mode)==0o700
+        and (s.st_dev,s.st_ino)==(v["dev"],v["ino"]))
+
+def running(label,pid):
+    need(type(pid) is int and pid>0)
+    out=subprocess.check_output(["/bin/launchctl","print","gui/501/"+label]).decode()
+    lines={x.strip() for x in out.splitlines()}
+    need("state = running" in lines and "pid = "+str(pid) in lines)
+
+def prepared_approval(p,package):
+    need(pin(package))
+    v=jread(p["prepared_package_path"],package)
+    expected={"schema":"ta.owner-prepared132-deployment/1","state":"STAGED_NOT_AUTHORIZED",
+      "existing_append132_binding_sha256":p["existing_append132_binding_sha256"],"existing_append132_activation_sha256":p["existing_append132_activation_sha256"],
+      "existing_db_activation_package_sha256":p["existing_db_activation_package_sha256"],"existing_db_source_commit":p["append132_source_commit"],
+      "append_policy_sha256":p["append_policy_expected_sha256"],"historical_append_policy_sha256":p["historical_append_policy_sha256"],
+      "append_tool_catalog_sha256":p["append_tool_catalog_sha256"],"base_tool_catalog_sha256":p["base_tool_catalog_sha256"],"catalog_sha256":p["append132_catalog_sha256"],
+      "standing_policy_reference":p["append_policy_owner_reference"],"no_business_data_writes":True,"no_ddl":True,"no_role_change":True}
+    need(all(type(v[k]) is type(x) and v[k]==x for k,x in expected.items()))
+    need(v["amc_inactive_state"]=="AMC_COVERAGE133_INACTIVE_PREFLIGHT_PASS" and v["amc_approved_preflight_state"]=="AMC_COVERAGE133_APPROVED_PACKAGE_PREFLIGHT_PASS" and v["amc_active_state"]=="AMC_COVERAGE133_PROTECTED_PLUS_APPEND_ACTIVE" and v["amc_fallback_state"]=="AMC_COVERAGE133_READ_ONLY_FALLBACK_ACTIVE")
+    refs={"native_stage":(p["prepared_stage_receipt"],p["prepared_stage_receipt_sha256"]),
+      "prior_db_binding":(p["analysis_db_binding"],p["prior_analysis_db_binding_sha256"]),
+      "prior_db_activation":(p["analysis_activation_receipt"],p["prior_analysis_activation_receipt_sha256"]),
+      "prior_ta_ready":(p["ta_readiness_path"],p["prior_ta_readiness_sha256"]),
+      "arc_native_manifest":(p["arc_runtime_manifest_path"],p["arc_runtime_manifest_sha256"]),
+      "amc_native_manifest":(p["prior_prepared_runtime_manifest"],p["prior_prepared_runtime_manifest_sha256"]),
+      "amc_launcher":(p["prior_prepared_launcher"],p["prior_prepared_launcher_sha256"]),
+      "amc_policy":(p["prior_prepared_policy"],p["prior_prepared_policy_sha256"])}
+    for k,(path,digest) in refs.items():
+        need(v[k]=={"path":path,"sha256":digest})
+    private(p["prior_prepared_runtime_manifest"],p["prior_prepared_runtime_manifest_sha256"])
+    private(p["prior_prepared_launcher"],p["prior_prepared_launcher_sha256"]);private(p["prior_prepared_policy"],p["prior_prepared_policy_sha256"])
+    for k,path in (("amc_helper",p["prepared_switch_helper"]),("amc_stage_receipt",p["prepared_native_manifest_path"])):
+        q=v[k];need(type(q) is dict and set(q)=={"path","sha256"} and q["path"]==path and pin(q["sha256"]));private(path,q["sha256"])
+    auth=jread(p["prepared_approval_path"])
+    need(auth["schema"]=="ta.owner-prepared132-authorization/1" and auth["actual_owner_confirmed"] is True and auth["package_sha256"]==package
+      and type(auth["owner_message_id"]) is str and re.fullmatch(r"Sentinel_[a-f0-9]{32}",auth["owner_message_id"]) is not None
+      and auth["standing_policy_reference"]==p["append_policy_owner_reference"] and auth["owner_message_id"]!=auth["standing_policy_reference"] and auth["case_registration_approved"] is True)
+    return v
+def ui_approval(p):
+    marker=jread(p["ui_approval_path"])
+    need(type(marker) is dict and set(marker)=={"schema","actual_owner_confirmed","owner_message_id","stage_sha256","scope"}
+      and marker["schema"]=="amc.owner-analysis-ui-approval/1" and marker["actual_owner_confirmed"] is True
+      and re.fullmatch(r"Sentinel_[a-f0-9]{32}",marker["owner_message_id"]) is not None and marker["scope"]=="AMC_UI_ONLY_NO_DATA_OR_TA_ARC_SWITCH")
+    stage=jread(p["ui_stage_path"],marker["stage_sha256"])
+    need(stage["schema"]=="amc.owner-analysis-ui-stage/1" and stage["source_commit"]==p["owner_ui_source_commit"]
+      and stage["runtime_manifest_sha256"]==p["runtime_manifest_sha256"] and stage["overlay_receipt_sha256"]==p["ui_overlay_receipt_sha256"]
+      and stage["policy_sha256"]==POLICY_PIN and stage["launcher_sha256"]==sha(Path(__file__).read_bytes()) and stage["prior_receipt_sha256"]==p["prior_ui_receipt_sha256"])
+    private(p["ui_switch_helper"],stage["helper_sha256"])
+    return stage
+def historical_approval(p):
+    oldbytes=private(p["prior_ui_launcher"],p["prior_ui_launcher_sha256"]);prior={"__name__":"historical_readonly","__file__":p["prior_ui_launcher"]}
+    exec(compile(oldbytes,p["prior_ui_launcher"],"exec"),prior)
+    op=jread(p["prior_ui_policy"],p["prior_ui_policy_sha256"])
+    private(p["prior_ui_switch"],p["prior_ui_switch_sha256"])
+    prior["prepared_approval"](op,"AMC_PRIVATE_SLOT_000003_")
+    prior["ui_approval"](op)
+    r=jread(p["current_prior_ui_receipt"],p["current_prior_ui_receipt_sha256"])
+    need(r["state"]=="AMC_UI_COVERAGE_ACTIVE" and r["portal_plist_sha256"]==p["current_prior_ui_plist_sha256"] and r["analysis_revision"]==169 and r["registry_revision"]==1 and r["coverage_persisted"] is False and r["ta_readiness_sha256"]==p["coverage133_prior_ta_sha256"] and r["arc_readiness_sha256"]==p["coverage133_prior_arc_sha256"])
+    private(H/"PRIOR-NORMAL.plist",p["current_prior_ui_plist_sha256"])
+def exact_ref(v,key,path,digest=None,*,read_bytes=True):
+    q=v[key]
+    need(type(q) is dict and set(q)=={"path","sha256"} and q["path"]==str(path) and pin(q["sha256"])
+        and (digest is None or q["sha256"]==digest))
+    if read_bytes:actual_file(path,q["sha256"])
+    return q["sha256"]
+def package_contract(p,package):
+    v=jread(p["coverage133_package_path"],package)
+    need(v["schema"]=="ta.owner-coverage133-deployment/1" and v["state"]=="STAGED_NOT_AUTHORIZED" and v["combined_ready"] is True
+        and v["standing_policy_reference"]==p["append_policy_owner_reference"] and v["append_policy_sha256"]==p["append_policy_expected_sha256"] and v["historical_append_policy_sha256"]==p["historical_append_policy_sha256"] and v["prior_application_source_commit"]==p["prepared_source_commit"] and v["prior_application_package_sha256"]=="AMC_PRIVATE_SLOT_000004_" and v["prior_ta_generation"]==8 and v["prior_analysis_db_binding_sha256"]==p["prior_analysis_db_binding_sha256"])
+    need(v["amc_inactive_state"]=="AMC_COVERAGE133_INACTIVE_PREFLIGHT_PASS" and v["amc_approved_preflight_state"]=="AMC_COVERAGE133_APPROVED_PACKAGE_PREFLIGHT_PASS" and v["amc_active_state"]=="AMC_COVERAGE133_PROTECTED_PLUS_APPEND_ACTIVE" and v["amc_fallback_state"]=="AMC_COVERAGE133_READ_ONLY_FALLBACK_ACTIVE")
+    refs={"native_stage":(p["coverage133_stage_receipt"],p["coverage133_stage_receipt_sha256"]),
+      "amc_native_manifest":(p["runtime_manifest"],p["runtime_manifest_sha256"]),
+      "amc_policy":(H/"WIRING-POLICY.private.json",POLICY_PIN),"amc_launcher":(Path(__file__).resolve(),sha(Path(__file__).read_bytes())),
+      "prior_amc_receipt":(p["current_prior_ui_receipt"],p["current_prior_ui_receipt_sha256"]),
+      "prior_db_binding":(p["append132_db_binding"],p["existing_append132_binding_sha256"]),
+      "prior_db_activation":(p["append132_activation_receipt"],p["existing_append132_activation_sha256"]),
+      "positive19_plan":(p["positive19_plan"],p["positive19_plan_sha256"]),"positive19_admission":(p["positive19_admission"],p["positive19_admission_sha256"]),
+      "positive19_live_scope":(p["positive19_live_scope"],p["positive19_live_scope_sha256"]),"positive19_read_callbacks":(p["positive19_read_callbacks"],p["positive19_read_callbacks_sha256"]),
+      "positive19_registrar":(p["positive19_registrar"],p["positive19_registrar_sha256"])}
+    for k,(path,digest) in refs.items():exact_ref(v,k,path,digest)
+    exact_ref(v,"prior_amc_plist",p["current_prior_ui_plist"],p["current_prior_ui_plist_sha256"],read_bytes=False)
+    exact_ref(v,"prior_ta_ready",p["coverage133_prior_ta_archive"],p["coverage133_prior_ta_sha256"])
+    for k in ("arc_rebind_stage","arc_rebind_helper","arc_receipt_model"):exact_ref(v,k,p[k],p[k+"_sha256"])
+    exact_ref(v,"prior_arc_readiness",p["arc_readiness_path"],p["coverage133_prior_arc_sha256"])
+    sh=exact_ref(v,"amc_stage_receipt",p["coverage133_stage_path"])
+    stage=jread(p["coverage133_stage_path"],sh)
+    need(stage["schema"]=="amc.owner-coverage133-stage/1" and stage["runtime_manifest_sha256"]==p["runtime_manifest_sha256"] and stage["policy_sha256"]==POLICY_PIN and stage["launcher_sha256"]==sha(Path(__file__).read_bytes()) and stage["source_commit"]==p["owner_ui_source_commit"] and stage["prior_receipt_sha256"]==p["current_prior_ui_receipt_sha256"] and stage["prior_plist_sha256"]==p["current_prior_ui_plist_sha256"])
+    exact_ref(v,"amc_helper",p["coverage133_helper"],stage["helper_sha256"])
+    return v
+def approved_package(p,package):
+    v=package_contract(p,package)
+    auth=jread(p["coverage133_approval_path"])
+    need(auth["schema"]=="ta.owner-coverage133-release-authorization/1" and auth["actual_owner_confirmed"] is True and auth["package_sha256"]==package and auth["scope"]=="SCHEMA133_BACKEND_DAILY_TA_AMC_AND_EXACT_POSITIVE19"
+         and auth["standing_policy_reference"]==p["append_policy_owner_reference"] and all(re.fullmatch(r"Sentinel_[a-f0-9]{32}",auth[k]) for k in ("owner_message_id","owner_reply_to","standing_policy_reference"))
+         and len({auth["owner_message_id"],auth["owner_reply_to"],auth["standing_policy_reference"]})==3 and datetime.fromisoformat(auth["approved_at_utc"]).utcoffset() is not None)
+    return v
+def new_binding(p,package,db_pin,activation_pin):
+    seed,prior=append132_binding(p,p["existing_append132_binding_sha256"],p["existing_append132_activation_sha256"])
+    b=jread(p["coverage133_db_binding"],db_pin);a=jread(p["coverage133_activation_receipt"],activation_pin)
+    expected={"schema":"ta.owner-coverage133-db-binding/1","database":p["database"],"role":p["role"],"database_binding_sha256":p["expected_db_fingerprint"],"server_major":19,"schema_revision":p["coverage133_schema_revision"],"ta_source_release":p["coverage133_source_commit"],"required_tables":p["coverage133_required_tables"],"admitted":True,"prior_append132_db_binding_sha256":p["existing_append132_binding_sha256"],"catalog_sha256":p["append132_catalog_sha256"]}
+    need(type(b) is dict and set(b)==set(expected) and all(type(b[k]) is type(v) and b[k]==v for k,v in expected.items()))
+    fixed={"schema":"ta.owner-coverage133-database-activation/1","package_sha256":package,"prior_append132_db_binding_sha256":p["existing_append132_binding_sha256"],"prior_append132_activation_receipt_sha256":p["existing_append132_activation_sha256"],"database_binding_sha256":p["expected_db_fingerprint"],"head":p["coverage133_schema_revision"],"ta_source_release":p["coverage133_source_commit"],"catalog_sha256":p["append132_catalog_sha256"],"schema_verified":True,"role_grants_verified":True,"preexisting_rows_preserved":True,"coverage_table_empty":True}
+    need(type(a) is dict and set(a)==set(fixed)|{"backup_sha256","prior_owner_count","post_owner_count","prior_contract_count","post_contract_count","completed_utc"} and all(type(a[k]) is type(v) and a[k]==v for k,v in fixed.items()) and pin(a["backup_sha256"]))
+    for k in ("owner","contract"):need(type(a["prior_"+k+"_count"]) is int and a["prior_"+k+"_count"]==a["post_"+k+"_count"] and a["prior_"+k+"_count"]>=0)
+    need(datetime.fromisoformat(prior["completed_utc"])<=datetime.fromisoformat(a["completed_utc"])<=datetime.now(timezone.utc))
+    return seed,a
+def read_admission(p,admission_pin):
+    need(pin(admission_pin))
+    path=H/("ADMISSION-"+admission_pin+".private.json");a=jread(path,admission_pin)
+    keys={"schema","state","mode","package_sha256","coverage133_db_binding_sha256","coverage133_activation_sha256","ta_readiness_sha256","arc_readiness_sha256"}
+    need(type(a) is dict and set(a)==keys and a["schema"]=="amc.owner-coverage133-admission/1" and a["state"]=="READY_FOR_APPROVED_PORTAL_SWITCH" and a["mode"] in ("normal","fallback")
+         and all(pin(a[k]) for k in keys if k.endswith("_sha256") and k!="arc_readiness_sha256") and (pin(a["arc_readiness_sha256"]) if a["mode"]=="normal" else a["arc_readiness_sha256"] is None))
+    return a
+def authority_factory(p,cfg):
+    from src.modules.owner_manual_register.append_ipc import AppendPolicyCustody
+    custody=AppendPolicyCustody(Path(p["append_policy_path"]),p["append_policy_expected_sha256"],p["append_policy_owner_reference"],Path(p["historical_append_policy_path"]),p["historical_append_policy_sha256"])
+    def read():
+        a=custody.read()
+        need(a.organization_id=="arvectum" and a.subject=="arc-owner" and a.actor_id=="amc-owner:"+cfg["owner_login_sha256"][:24]
+            and a.catalog_sha256==p["append132_catalog_sha256"] and a.policy_sha256==p["append_policy_expected_sha256"])
+        return a
+    read()
+    return read
+
+def ready_ta133(p,cfg,adm,activation):
+    r=jread(p["ta_readiness_path"],adm["ta_readiness_sha256"]);normal=adm["mode"]=="normal"
+    expected={"schema":"tender.arc-owner-chat-readiness/3","state":"TA_CHAT_READY" if normal else "TA_CHAT_READ_ONLY_READY","write_mode":"PROTECTED_PLUS_APPEND" if normal else "READ_ONLY_FALLBACK",
+        "source_commit":p["coverage133_source_commit"],"source_tree":p["coverage133_source_tree"],"application_source_manifest_sha256":p["coverage133_source_manifest_sha256"],
+        "approved_package_sha256":adm["package_sha256"],"catalog_sha256":p["append132_catalog_sha256"],"tool_catalog_sha256":p["base_tool_catalog_sha256"],
+        "append_tool_catalog_sha256":p["append_tool_catalog_sha256"] if normal else None,"append_policy_sha256":p["append_policy_expected_sha256"] if normal else None,
+        "db_schema":p["coverage133_schema_revision"],"existing_db_binding_sha256":p["prior_analysis_db_binding_sha256"],"append132_db_binding_sha256":p["existing_append132_binding_sha256"],
+        "coverage133_db_binding_sha256":adm["coverage133_db_binding_sha256"],"role":p["role"],"service_label":p["ta_service_label"],
+        "owner_actor_sha256":sha(("amc-owner:"+cfg["owner_login_sha256"][:24]).encode()),"provider_calls":0,"no_db_write_at_startup":True}
+    rest={"pid","socket","append_socket","observed_utc","prior_ready_sha256","readiness_generation","role_restricted_readback","source_reads"}
+    need(type(r) is dict and set(r)==set(expected)|rest and all(type(r[k]) is type(v) and r[k]==v for k,v in expected.items()))
+    gen=r["readiness_generation"];need(type(gen) is int and (gen==9 if normal else gen in (9,10)))
+    if gen==9:need(r["prior_ready_sha256"]==p["coverage133_prior_ta_sha256"])
+    else:
+        priorpin=r["prior_ready_sha256"];need(pin(priorpin));path=Path(p["ta_readiness_path"]).parent/"ready-receipts"/("ready-"+priorpin+".private.json")
+        previous=jread(path,priorpin);need(previous["schema"]=="tender.arc-owner-chat-readiness/3" and previous["readiness_generation"]==9 and previous["prior_ready_sha256"]==p["coverage133_prior_ta_sha256"] and previous["approved_package_sha256"]==adm["package_sha256"] and previous["source_commit"]==p["coverage133_source_commit"] and previous["write_mode"]=="PROTECTED_PLUS_APPEND")
+    when=datetime.fromisoformat(r["observed_utc"]);need(datetime.fromisoformat(activation["completed_utc"])<=when<=datetime.now(timezone.utc))
+    rb=r["role_restricted_readback"];need(rb["schema_revision"]==p["coverage133_schema_revision"] and rb["server_major"]==19 and rb["no_db_write"] is True and rb["owner_tenders"]>=activation["post_owner_count"] and rb["contracts"]>=activation["post_contract_count"])
+    need(r["source_reads"]["tool_count"]==13)
+    socket_identity(r["socket"],p["ta_socket_path"]);running(p["ta_service_label"],r["pid"])
+    if normal:socket_identity(r["append_socket"],p["append_socket_path"])
+    else:need(r["append_socket"] is None and not Path(p["append_socket_path"]).exists() and not Path(p["append_socket_path"]).is_symlink())
+    return r
+def ready_arc133(p,cfg,adm,ta):
+    r=jread(p["coverage133_arc_readiness_path"],adm["arc_readiness_sha256"])
+    expected={"schema":"tender.arc-review-readiness/3","state":"ARC_REVIEW_READY","gateway_plist_sha256":p["arc_gateway_plist_sha256"],"gateway_launcher_sha256":p["arc_gateway_launcher_sha256"],
+        "runtime_manifest_sha256":p["arc_runtime_manifest_sha256"],"review_module_sha256":p["arc_review_module_sha256"],"tool_catalog_sha256":p["base_tool_catalog_sha256"],"append_tool_catalog_sha256":p["append_tool_catalog_sha256"],
+        "append_policy_sha256":p["append_policy_expected_sha256"],"raw_catalog_sha256":p["arc_raw_catalog_sha256"],"ta_readiness_sha256":adm["ta_readiness_sha256"],"ta_source_commit":p["coverage133_source_commit"],
+        "ta_source_tree":p["coverage133_source_tree"],"ta_application_source_manifest_sha256":p["coverage133_source_manifest_sha256"],"ta_binding_sha256":p["prior_analysis_db_binding_sha256"],"append132_db_binding_sha256":p["existing_append132_binding_sha256"],
+        "coverage133_db_binding_sha256":adm["coverage133_db_binding_sha256"],"db_schema":p["coverage133_schema_revision"],"prior_arc_readiness_sha256":p["coverage133_prior_arc_sha256"],
+        "owner_actor_sha256":ta["owner_actor_sha256"],"approved_package_sha256":adm["package_sha256"]}
+    need(type(r) is dict and set(r)==set(expected)|{"gateway_pid","socket","observed_utc"} and all(type(r[k]) is type(v) and r[k]==v for k,v in expected.items()))
+    need(datetime.fromisoformat(ta["observed_utc"])<=datetime.fromisoformat(r["observed_utc"])<=datetime.now(timezone.utc))
+    for k in ("gateway_plist","gateway_launcher","runtime_manifest","review_module"):actual_file(p["arc_"+k+"_path"],p["arc_"+k+"_sha256"])
+    old=jread(p["arc_readiness_path"],p["coverage133_prior_arc_sha256"]);need(old["gateway_pid"]==r["gateway_pid"] and old["socket"]==r["socket"])
+    socket_identity(r["socket"],p["review_socket_path"]);running("com.arvectum.AMC_PRIVATE_SLOT_000005_",r["gateway_pid"])
+    from tools.company_mc_owner_tender_approval_ipc import _key
+    need(len(_key(Path(p["review_key_path"])))==32)
+    return r
+def active_ready(p,cfg,admission_pin):
+    adm=read_admission(p,admission_pin);approved_package(p,adm["package_sha256"])
+    seed,a=new_binding(p,adm["package_sha256"],adm["coverage133_db_binding_sha256"],adm["coverage133_activation_sha256"])
+    ta=ready_ta133(p,cfg,adm,a);factory=None
+    if adm["mode"]=="normal":
+        ready_arc133(p,cfg,adm,ta);factory=authority_factory(p,cfg)
+        private(p["coverage133_arc_readiness_path"],adm["arc_readiness_sha256"])
+    private(p["ta_readiness_path"],adm["ta_readiness_sha256"])
+    return seed,a,factory,adm
+
+def module_exact(p,key,name):
+    raw=actual_file(p[key],p[key+"_sha256"])
+    m=types.ModuleType(name);m.__file__=p[key];sys.modules[name]=m
+    exec(compile(raw,p[key],"exec"),m.__dict__);return m
+def coverage_factory(p,adm,owner,active):
+    from tools.company_mc_owner_analysis_bridge import CoverageReadDomain
+    from src.modules.owner_manual_register import coverage_service,coverage_query
+    from src.modules.owner_manual_register.chat_source import HeldCasePins,HeldCaseDocuments
+    admission=module_exact(p,"positive19_admission","amc_positive19_admission")
+    readcb=module_exact(p,"positive19_read_callbacks","amc_positive19_read_callbacks")
+    scope=module_exact(p,"positive19_live_scope","amc_positive19_live_scope")
+    root=Path(p["positive19_root"]);plan=admission.inactive_plan(root,p["positive19_plan_sha256"]);s=plan["source"]
+    docs=HeldCaseDocuments(HeldCasePins(Path(s["held_root"]),s["inventory_sha256"],s["binary_sha256"],s["extract_sha256"]))
+    def read(session,principal,now):
+        need(principal==owner)
+        context=admission.HeldPositive19Source(session,principal,plan,docs);binding=None
+        for key in ("positive19_admission","positive19_read_callbacks","positive19_live_scope","positive19_plan"):actual_file(p[key],p[key+"_sha256"])
+        path=Path(p["positive19_registration_receipt"])
+        if active and (path.exists() or path.is_symlink()):
+            rv=jread(path);need(rv["schema"]=="ta.owner-positive19-registration-receipt/1" and rv["state"]=="POSITIVE19_COMMITTED_READBACK_PASS" and rv["package_sha256"]==adm["package_sha256"] and rv["positive_plan_sha256"]==p["positive19_plan_sha256"] and rv["coverage_revision"]==19 and rv["analysis_revision"]==plan["analysis_revision"] and rv["registry_revision"]==plan["registry_revision"] and rv["no_fact_or_lifecycle_write"] is True)
+            for key,path2 in (("owner_approval_sha256",p["coverage133_approval_path"]),("final_sha256",p["coverage133_final_receipt"]),("positive_approval_sha256",p["positive19_approval"])):private(path2,rv[key])
+            live=scope.MatchedPositive19Scope(principal,adm["package_sha256"],rv["owner_approval_sha256"],rv["final_sha256"],p["positive19_plan_sha256"],rv["positive_approval_sha256"])
+            need(live.check_full() is True)
+            binding=admission.ApprovedPositive19Binding(root,p["positive19_plan_sha256"],adm["package_sha256"],rv["positive_approval_sha256"],principal,live)
+            records=binding.approved_records();need(list(records)==rv["admitted_receipt_sha256s"])
+            rows,rev,_,_=coverage_service._stream(session,principal.organization_id,s["deal_id"])
+            need(rev>=19 and len(rows)>=19 and [r.receipt_sha256 for r in rows[:19]]==rv["coverage_receipt_sha256s"])
+        callbacks=readcb.coverage_callbacks(context,binding=binding,receipt_root=Path(p["positive19_receipts_root"]),clock=lambda:now,compose=admission.compose_positive19_reader)
+        return CoverageReadDomain(coverage_service,coverage_query,callbacks.resolve_review,callbacks.verify_receipt,callbacks.qualify_refs,callbacks.source_current)
+    return read
+
+def read_only_handler(config,reg,analysis):
+    from tools.company_mc_owner_server import handler_for,authorized
+    Base=handler_for(config,registry_service=reg,analysis_service=analysis)
+    class ReadOnly(Base):
+        def do_POST(self):
+            if not authorized(self.headers,config):return self.reply(403,b"Owner access required")
+            return self.reply(405,"Режим чтения: изменения временно отключены.".encode(),registry=True)
+        def reply(self,code,body=b"",kind="text/plain; charset=utf-8",**kw):
+            if self.command=="GET" and code==200 and self.path.startswith("/registry") and kind.startswith("text/html"):
+                need(body.count(b"</style>")==1 and body.count(b"<main>")==1)
+                body=body.replace(b"</style>",b'form[method="post"]{display:none}</style>',1)
+                banner='<p class="muted"><strong>Режим чтения.</strong> Реестр и анализ доступны; изменения временно отключены до подтверждения рабочего контура.</p>'.encode()
+                body=body.replace(b"<main>",b"<main>"+banner,1)
+            return super().reply(code,body,kind,**kw)
+    return ReadOnly
+def main():
+    args=sys.argv[1:];need(args==["--validate-only"] or len(args)==2 and args[0] in ("--serve-active","--serve-readonly","--verify-ready","--validate-package","--validate-inactive-package"))
+    p,cfg,ab,tech,raw,catalog=admitted()
+    if args==["--validate-only"] or args[0] in ("--validate-package","--validate-inactive-package"):
+        if args[0]=="--validate-package":approved_package(p,args[1])
+        elif args[0]=="--validate-inactive-package":package_contract(p,args[1])
+        for key in ("positive19_admission","positive19_live_scope","positive19_read_callbacks","positive19_plan","positive19_registrar"):actual_file(p[key],p[key+"_sha256"])
+        from src.modules.owner_manual_register import service
+        principal=service.OwnerPrincipal("arvectum","amc-owner:"+cfg["owner_login_sha256"][:24],"owner",frozenset())
+        need(callable(coverage_factory(p,{},principal,False)))
+        print(json.dumps({"state":"AMC_COVERAGE133_CANDIDATE_VALIDATED_NO_DB","catalog_version":catalog.version,"fields":len(catalog.fields),"strict_owner_ui":True,"no_live_change":True,"no_db_write":True}))
+        return
+    seed,activation,factory,adm=active_ready(p,cfg,args[1]);active=adm["mode"]=="normal"
+    need(args[0]=="--verify-ready" or args[0]==("--serve-active" if active else "--serve-readonly"))
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.exc import IntegrityError
+    from tools.company_mc_owner_server import handler_for,HTTPServer
+    from tools.company_mc_owner_registry_bridge import OwnerBinding,compose_postgres_owner_registry
+    from src.modules.owner_manual_register import service,schemas,handoff,analysis_service,analysis_schemas,owner_ui_policy
+    from tools.company_mc_owner_analysis_bridge import LocalAnalysisPort
+    from ops.continuity import contract_master,contract_master_pg
+    from ops.owned_site import contract_master_publish
+    from psycopg.pq import TransactionStatus
+    connect_args={"connect_timeout":5}
+    if not active:connect_args["options"]="-c default_transaction_read_only=on"
+    engine=create_engine(role_url(p),hide_parameters=True,echo=False,pool_pre_ping=True,pool_size=2,max_overflow=0,connect_args=connect_args)
+    try:
+        if not active:
+            with engine.connect() as conn:
+                need(conn.exec_driver_sql("SHOW default_transaction_read_only").scalar_one()=="on")
+                need(conn.exec_driver_sql("SHOW transaction_read_only").scalar_one()=="on")
+        current=dict(p,schema_revision=p["coverage133_schema_revision"],required_tables=p["coverage133_required_tables"])
+        result=db_readback(engine,current);need(result["owner_tenders"]>=activation["post_owner_count"] and result["contracts"]>=activation["post_contract_count"])
+        if args[0]=="--verify-ready":
+            result.update(state="AMC_COVERAGE133_READY_READONLY_PREFLIGHT",catalog_version=catalog.version,fields=len(catalog.fields),approval_enabled=active,no_db_write=True)
+            print(json.dumps(result));return
+        sessions=sessionmaker(bind=engine,expire_on_commit=False)
+        owner_hash=cfg["owner_login_sha256"];principal=service.OwnerPrincipal("arvectum","amc-owner:"+owner_hash[:24],"owner",frozenset())
+        owner=OwnerBinding("arvectum",principal.actor_id,owner_hash,reconciled_banner(seed,result))
+        writer=handoff.ContractWriterPrincipal("arvectum","amc-internal-awm-contract-writer","awm_contract_writer")
+        clock=lambda:datetime.now(timezone.utc)
+        def publisher(binding):
+            need(binding==owner and active)
+            with sessions() as session:
+                with session.begin():
+                    c=session.connection();c.exec_driver_sql("SET TRANSACTION READ ONLY")
+                    driver=c.connection.driver_connection;need(driver.info.transaction_status==TransactionStatus.INTRANS)
+                    repo=contract_master_pg.PostgresRepository(driver)
+                    return contract_master_publish.publish_committed(repo,Path(ab["snapshot_directory"]),organization_id="arvectum",
+                        technical_customers=tech,current_bindings=ab["current_bindings"],expected_binding_sha256=ab["binding_sha256"],clock=clock)
+        reg=compose_postgres_owner_registry(binding=owner,principal=principal,session_factory=sessions,ta_service=service,command_model=schemas.Command,
+            clock=clock,conflict_errors=(IntegrityError,),awm_domain=contract_master,awm_repository=contract_master_pg.PostgresRepository,
+            handoff_module=handoff,writer_principal=writer,after_contract_commit=publisher if active else None,ranking_enabled=True,
+            owner_ui_policy=owner_ui_policy if active else None,owner_ui_catalog=catalog if active else None,append_authority_factory=factory,
+            protected_mutations_required=True)
+        analysis=LocalAnalysisPort(binding=owner,principal=principal,session_factory=sessions,registry_service=service,analysis_service=analysis_service,
+            analysis_schemas=analysis_schemas,catalog=catalog,catalog_raw=raw,catalog_sha=p["append132_catalog_sha256"],clock=clock,conflict_errors=(IntegrityError,),
+            catalog_version="1.2.0",owner_ui_policy=owner_ui_policy if active else None,append_authority_factory=factory,protected_mutations_required=True,
+            coverage_enabled=True,coverage_read_factory=coverage_factory(p,adm,principal,active))
+        need(reg.protected_mutations_required is True and analysis.protected_mutations_required is True)
+        if active:
+            need(reg.protected_enabled and reg.append_enabled and analysis.protected_enabled and analysis.append_enabled)
+            from tools.company_mc_owner_tender_approvals import OwnerReviewBinding
+            from tools.company_mc_owner_tender_approval_ipc import UnixTenderApprovalPort
+            approval=UnixTenderApprovalPort(binding=OwnerReviewBinding(owner_hash,principal.actor_id),socket_path=p["review_socket_path"],key_path=p["review_key_path"],clock=clock)
+            reg._publish_after_commit()
+            handler=handler_for(cfg,registry_service=reg,analysis_service=analysis,tender_approval_service=approval)
+        else:handler=read_only_handler(cfg,reg,analysis)
+        initial=reg.snapshot();need(len(initial.tenders)>=activation["post_owner_count"] and len(initial.contracts)>=activation["post_contract_count"])
+        print(json.dumps({"state":"AMC_COVERAGE133_PROTECTED_PLUS_APPEND_LOOPBACK" if active else "AMC_COVERAGE133_READ_ONLY_FALLBACK_LOOPBACK",
+            "owner_scope":"arvectum","tenders":len(initial.tenders),"contracts":len(initial.contracts),"fields":len(catalog.fields),
+            "strict_owner_ui":True,"approval_enabled":active,"read_only":not active,"no_db_write_at_startup":True}),flush=True)
+        HTTPServer(("AMC_PRIVATE_SLOT_000006_",cfg["listen_port"]),handler).serve_forever()
+    finally:engine.dispose()
+
+if __name__=="__main__":
+    try:main()
+    except (Exception,KeyboardInterrupt):
+        print("AMC_COVERAGE133_NOT_ADMITTED",file=sys.stderr,flush=True);raise SystemExit(2)

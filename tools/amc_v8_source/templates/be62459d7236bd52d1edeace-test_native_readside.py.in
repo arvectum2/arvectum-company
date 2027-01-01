@@ -1,0 +1,45 @@
+import ast,datetime,hashlib,importlib.util,json,pathlib,re,sys,tempfile
+from pathlib import Path
+D=Path(__file__).parent
+N=Path('AMC_PRIVATE_SLOT_000000_')
+M=Path('AMC_PRIVATE_SLOT_000001_')
+V=Path('AMC_PRIVATE_SLOT_000002_')
+LIVE=Path('AMC_PRIVATE_SLOT_000003_')
+sys.path[:0]=[str(D),str(N if sys.argv[1]=='ui' else M)]
+H=lambda b:hashlib.sha256(b).hexdigest()
+def load(path,name):
+ spec=importlib.util.spec_from_file_location(name,path);m=importlib.util.module_from_spec(spec);sys.modules[name]=m;spec.loader.exec_module(m);return m
+from amc_a5_partial_attempt import parse_admitted_progress_chain,canonical
+a=(D/'ORIGINAL-PROGRESS-DRAFT.json').read_bytes();b=(D/'CONTINUATION-PROGRESS-DRAFT.json').read_bytes()
+now=datetime.datetime.now(datetime.timezone.utc);inp=json.loads(LIVE.read_bytes())['inputs']
+old=load(V/'amc_a5_operator_tender_renderer.py','native_prior_renderer')
+new=load(D/'amc_a5_operator_tender_renderer.py','native_candidate_renderer')
+v=parse_admitted_progress_chain(a,'AMC_PRIVATE_SLOT_000004_',b,'AMC_PRIVATE_SLOT_000005_',now)
+old_html=old.render_tender_sections(**inp,now=now);assert old_html==new.render_tender_sections(**inp,now=now)
+current=new.render_tender_sections(**inp,dtr_partial_attempt=v,now=now)
+block=r'<p class="amc-tender-status"><strong>Проверка архивов:</strong> .*?</p>'
+assert re.sub(block,'',current,count=1)==old_html
+assert all(x in current for x in ('архивов проверено 8/8','Документов 789','775 уникальных','совпадений по фильтру 3','Ячеек полностью проверено 1/8','не наблюдались 7','Охват рынка не подтверждён','Допуск не подтверждён'))
+# Exact server delta: only allowed additional input, no route/approval changes.
+prior=(V/'amc_a4_batch_owner_server.py').read_bytes();candidate=(D/'amc_a4_batch_owner_server.py').read_bytes()
+assert candidate==prior.replace(b'"dtr_shadow_status","geh_shortlist"}',b'"dtr_shadow_status","geh_shortlist","dtr_partial_attempt"}',1)
+keys=next(ast.literal_eval(n.value) for n in ast.parse(candidate).body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='_TENDER_KEYS' for t in n.targets))
+assert keys==set(inp)|{'dtr_partial_attempt'}
+result=dict(mode=sys.argv[1],old_ui=H(old_html.encode()),candidate_ui=H(current.encode()),remove_only_new_block_restores_old=True,server_only_allowlist=True,source_state=v['read_state'],no_production_write=True)
+if sys.argv[1]=='writer':
+ # Reuse current native exact V2 _dtr validation, other dependencies already admitted.
+ ns={'__name__':'candidate_scratch_writer','_dtr':old._dtr,'_TENDER_KEYS':keys}
+ src=(D/'amc_a5_metadata_snapshot_writer.py').read_bytes();exec(compile(src,str(D/'amc_a5_metadata_snapshot_writer.py'),'exec'),ns)
+ writer=ns['write_tender_inputs']
+ with tempfile.TemporaryDirectory(dir=D) as sd:
+  s=Path(sd);s.chmod(0o700)
+  f=s/'owner-amc-tenders.json'
+  assert writer(s,inp,now-datetime.timedelta(seconds=1))=='WRITTEN'
+  # This exercise supplies exact draft pins only in the private scratch directory.
+  assert writer(s,dict(inp,dtr_partial_attempt=v),now)=='WRITTEN'
+  got=json.loads(f.read_bytes())['inputs'];assert {k:got[k] for k in inp}==inp and got['dtr_partial_attempt']==v
+  assert writer(s,dict(inp,dtr_partial_attempt=v),now+datetime.timedelta(seconds=1))=='UNCHANGED'
+  assert writer(s,inp,now+datetime.timedelta(seconds=2)) in ('WRITTEN','UNCHANGED')
+  got=json.loads(f.read_bytes())['inputs'];assert {k:got[k] for k in inp}==inp and got['dtr_partial_attempt']['read_state']=='RETAINED_UNAVAILABLE'
+  result.update(scratch_all_eight_inputs_identical=True,scratch_unavailable_retains_exact=True,scratch_repeat_unchanged=True)
+print(json.dumps(result,sort_keys=True))

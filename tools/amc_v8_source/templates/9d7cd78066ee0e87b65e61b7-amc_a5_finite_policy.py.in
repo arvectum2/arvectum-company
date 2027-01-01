@@ -1,0 +1,9 @@
+"""Exact private finite projection policy; shared owner config remains unchanged."""
+from pathlib import Path
+from amc_a5_finite_reader import Snapshot,read_finite
+PIN='AMC_PRIVATE_SLOT_000000_'
+def read_policy(now):
+    try:
+        return read_finite(Snapshot().pinned(Path(__file__).resolve().parent/'owner-amc-dtr-finite-policy.json',PIN),now)
+    except (OSError,ValueError,TypeError,KeyError,OverflowError,RecursionError,AttributeError):
+        return {'state':'UNAVAILABLE'}

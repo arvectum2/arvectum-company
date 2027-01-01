@@ -1,0 +1,5 @@
+# AMC V8 accepted-source recovery
+
+Source baseline is the exact recorded canonical commit and tree in SOURCE-INDEX.json. Source index is per logical role; only an equal Git blob already present in that exact base is referenced. Other code is represented by a deduplicated source template. Deployment-specific literals are externalized, not replaced by new trust rules. A private source recovery record verified byte-identical materialization for every template, including the historical admission and V8 launcher. This record, deployment values, hashes of private receipts, approvals, and original machine paths are not repository contents.
+
+These are inert source templates, not executable deployment packages. There is no alternate configuration loader, credential import, approval mechanism or activation here. Preserve the existing reviewed materialization and exact hash/owner-approval workflow. A missing or changed protected input remains HOLD. See LINEAGE-CONTRACT.md for the subsequent separately admitted source-only lineage work. No runtime, database, gateway, or production changes are claimed.

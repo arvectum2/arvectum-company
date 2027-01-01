@@ -1,0 +1,85 @@
+"""Unadmitted normalized evidence from pinned source; no publish."""
+import datetime,json,os,stat,sys
+from pathlib import Path
+W=Path('AMC_PRIVATE_SLOT_000000_');sys.path.insert(0,str(W))
+from tools import company_mc_dtr_partial_attempt as p
+BASE=Path('AMC_PRIVATE_SLOT_000001_')
+S=BASE/'labs/agent-runs/ta-e2e-a1-dtr-evidence-20261230'
+R=S/'dtr-r5-fresh-first-trial.JMPsbO';O=R/'home';F=S/'dtr-archive-only-after-r5-r2.niA3WX'
+A=BASE/'private/AMC_PRIVATE_SLOT_000002_'
+D=Path(__file__).parent;now=datetime.datetime.now(datetime.timezone.utc)
+def read(path,digest=None,limit=16*1024*1024):
+ path=Path(path);assert path.resolve(strict=True)==path
+ fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW)
+ try:
+  before=os.fstat(fd);assert stat.S_ISREG(before.st_mode) and before.st_nlink==1 and before.st_size<=limit,(path.name,before.st_size,before.st_nlink)
+  with os.fdopen(os.dup(fd),'rb') as f:b=f.read(limit+1)
+  after=os.fstat(fd);named=os.stat(path,follow_symlinks=False)
+  sig=lambda x:(x.st_dev,x.st_ino,x.st_size,x.st_mtime_ns,x.st_ctime_ns)
+  assert sig(before)==sig(after)==sig(named) and len(b)==before.st_size and (digest is None or p.sha(b)==digest)
+  return b
+ finally:os.close(fd)
+def obj(path,digest=None):return json.loads(read(path,digest),object_pairs_hook=p._unique,parse_constant=p._bad)
+def put(name,value):
+ raw=p.canonical(value);fd=os.open(D/name,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+ with os.fdopen(fd,'wb') as f:f.write(raw);f.flush();os.fsync(f.fileno())
+ return p.sha(raw)
+pt='AMC_PRIVATE_SLOT_000003_';ft='AMC_PRIVATE_SLOT_000004_'
+pr='AMC_PRIVATE_SLOT_000005_';fr='AMC_PRIVATE_SLOT_000006_'
+ps='AMC_PRIVATE_SLOT_000007_';fs='AMC_PRIVATE_SLOT_000008_'
+pa='AMC_PRIVATE_SLOT_000009_';fa='AMC_PRIVATE_SLOT_000010_'
+listing='AMC_PRIVATE_SLOT_000011_'
+pc='AMC_PRIVATE_SLOT_000012_';fc='AMC_PRIVATE_SLOT_000013_'
+oldreport='AMC_PRIVATE_SLOT_000014_'
+screenpin='AMC_PRIVATE_SLOT_000015_'
+censuspin='AMC_PRIVATE_SLOT_000016_'
+rosterpin='AMC_PRIVATE_SLOT_000017_'
+globalscreen='AMC_PRIVATE_SLOT_000018_'
+cell='PRIZ-2026-12-29-77';dtype='epNotificationEF2020'
+first=obj(O/'ONE-LISTING-TERMINAL.json',pt);final=obj(F/'ARCHIVE-ONLY-TERMINAL.json',ft)
+a=obj(O/'ONE-LISTING-ADMISSION.json',pa);b=obj(F/'ARCHIVE-ONLY-ADMISSION.json',fa)
+l=obj(R/'queues/queue/store/cells'/cell/'listing-v2.json',listing)
+assert l['distinct_count']==l['listed_count']==8
+read(R/'queues/queue/store/cells'/cell/'listing.sealed',l['sealed_sha256'])
+pl=obj(F/'PLAN.json','AMC_PRIVATE_SLOT_000019_')
+assert pl['listing_sha256']==b['listing_sha256']==listing and pl['prior_terminal_sha256']==b['prior_terminal_sha256']==pt
+assert first['authority_scope']['cell']==b['cell']==cell and first['authority_scope']['document_type']==b['document_type']==dtype
+assert first['authority_scope']['max_archive_gets']==2 and b['max_archive_gets']==6 and b['max_listing_posts']==0
+assert first['report_sha256']==pr and final['report_sha256']==fr and first['active_shortlist_sha256']==ps and final['active_shortlist_sha256']==fs
+assert first['current_market_complete'] is False and final['current_market_complete'] is False and final['new_listing_authorized'] is False and final['scheduler_activation'] is False
+assert first['authority_scope']['scheduler_activation'] is False
+oldrep=O/'reports/report-tick-2026-12-30T193729.312660+0000'
+r0=obj(oldrep/'REPORT.json',pr);read(oldrep/'active-shortlist.jsonl',ps)
+r1=obj(F/'report/REPORT.json',fr);read(F/'report/active-shortlist.jsonl',fs);read(F/'report/screened.jsonl',globalscreen)
+c0=next(x for x in first['coverage']['cells'] if x['slice']==cell);c1=final['observed_cell']
+assert c0['receipt_chain_sha256']==pc and c1['receipt_chain_sha256']==fc
+assert (c0['verified'],c0['pending'],c0['documents'])==(2,6,200) and (c1['verified'],c1['pending'],c1['documents'])==(8,0,789)
+assert next(x for x in r0['cells'] if x['slice']==cell)==c0 and next(x for x in r1['cells'] if x['slice']==cell)==c1
+for x in (r0,r1):
+ assert x['current_market_complete'] is False and all(x['active_shortlist'][k] is False for k in ('current_market_complete','eligibility_verified','live_status_verified','cancellation_scope_verified'))
+m=obj(A/'SCOPED-SCREEN-MANIFEST.private.json',screenpin);census=obj(A/'CENSUS.private.json',censuspin)
+roster=read(A/'SCOPED-SCREENED.private.jsonl',rosterpin).splitlines();assert len(roster)==775
+assert m['scoped_screen_sha256']==rosterpin and m['census_sha256']==censuspin
+assert m['terminal_sha256']==ft and m['report_sha256']==fr and m['global_active_sha256']==fs and m['global_screened_sha256']==globalscreen and m['receipt_chain_sha256']==fc
+assert census['screen_counts']=={'IN':3,'OUT':772} and (m['latest_unique'],m['in'],m['out'],m['active_matched'],m['xml'],m['archive_verified'])==(775,3,772,2,789,8)
+assert all(m[k] is False for k in ('current_live_verified','current_market_complete','eligibility_verified'))
+live=Path('AMC_PRIVATE_SLOT_000020_');oldraw=read(live);inp=json.loads(oldraw)['inputs'];archive=inp['dtr_active_export']
+assert (archive['source_report_sha256'],archive['source_shortlist_sha256'])==(oldreport,ps)
+def rec(c,term,report,short,auth,chain,observed,pub,source,predecessor,screen):
+ cells=[{'slice':x['slice'],'status':c['status'] if x['slice']==cell else x['status']} for x in first['coverage']['cells']]
+ counts={'listed':c['distinct'],'verified':c['verified'],'pending':c['pending'],'review':c['review'],'expired':c['expired_links'],'partial':c['partial_archives'],'documents':c['documents'],'rejected_members':c['rejected_members'],'listing_complete':True}
+ return dict(schema=p.RECEIPT_SCHEMA,source=source,observed_at_utc=observed,source_publication_utc=pub,scope=dict(slice=cell,day='2026-12-29',region='77',law='44fz',document_type=dtype),predecessor_progress_sha256=predecessor,plan_cells=cells,archives=counts,screening=screen,source_terminal_sha256=term,source_report_sha256=report,source_shortlist_sha256=short,authority_sha256=auth,listing_receipt_sha256=listing,archive_receipt_chain_sha256=chain,prior_archive_report_sha256=oldreport,prior_archive_shortlist_sha256=ps,**{k:False for k in p.FLAGS})
+a0=rec(c0,pt,pr,ps,pa,pc,first['observed_at_utc'],first['publication_utc'],'R5_ONE_LISTING_PARTIAL',None,None)
+h0=p.sha(p.canonical(a0));a1=rec(c1,ft,fr,fs,fa,fc,r1['active_shortlist']['observed_at_utc'],None,'R5_ARCHIVE_ONLY_CONTINUATION',h0,dict(independent_screen_sha256=screenpin,unique_latest=775,**{'in':3,'out':772},screened_subset_only=True))
+h1=p.sha(p.canonical(a1))
+# Self-derived pins used only for isolated validator tests, not admission.
+v=p.parse_admitted_progress_chain(p.canonical(a0),h0,p.canonical(a1),h1,now);p.validate_progress_transition(None,v,None,archive,now)
+from tools.company_mc_owner_tenders_view import render_tender_sections
+old=render_tender_sections(**inp,now=now);new=render_tender_sections(**inp,dtr_partial_attempt=v,now=now)
+assert 'архивов проверено 8/8' in new and 'Документов 789' in new and '775 уникальных' in new and 'совпадений по фильтру 3' in new and 'Ячеек полностью проверено 1/8' in new and 'не наблюдались 7' in new
+assert 'Охват рынка не подтверждён' in new and 'Допуск не подтверждён' in new
+assert old.split('<section id="sionika-tenders">')[1]==new.split('<section id="sionika-tenders">')[1]
+assert h0==put('ORIGINAL-PROGRESS-DRAFT.json',a0) and h1==put('CONTINUATION-PROGRESS-DRAFT.json',a1)
+hp=put('PROJECTION-TEST-ONLY.json',v)
+report=dict(state='DRAFT_ONLY_UNADMITTED',original=h0,continuation=h1,test_projection=hp,old_archive=p.sha(p.canonical(archive)),aggregate=p.sha(oldraw),operator_text=p.progress_text(v,archive,now),old_ui=p.sha(old.encode()),candidate_ui=p.sha(new.encode()),other_section_identical=True,no_live_write=True)
+print(json.dumps(report,ensure_ascii=False));put('TEST-RESULT.json',report)

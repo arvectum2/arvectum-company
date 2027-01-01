@@ -1,0 +1,273 @@
+{
+  "canonical_source_commit": "6254d5d20b0bb6cc5cb143d42301ab750afe74ad",
+  "canonical_source_tree": "fb1e63f14cd46b1f9624a720a9e9309e4e04b8d2",
+  "schema": "amc.v8.portable-source-index/1",
+  "source_inventory": {
+    "BASE/run_amc_coverage133.py": {
+      "kind": "portable_template",
+      "path": "templates/a619e93f71e2eeaaa1f4cbb1-run_amc_coverage133.py.in",
+      "template_sha256": "a619e93f71e2eeaaa1f4cbb1a826093aa438979f5b41e6c0a944d983e1049cde"
+    },
+    "SOURCE/amc_a4_batch_owner_server.py": {
+      "kind": "portable_template",
+      "path": "templates/43e44436e81de19e23c5ecd1-amc_a4_batch_owner_server.py.in",
+      "template_sha256": "43e44436e81de19e23c5ecd1a904ed4834a3b23029fc0aed0afcdb5e872220c0"
+    },
+    "SOURCE/amc_a5_metadata_snapshot_writer.py": {
+      "kind": "portable_template",
+      "path": "templates/661baa45ed716924f0d94bbd-amc_a5_metadata_snapshot_writer.py.in",
+      "template_sha256": "661baa45ed716924f0d94bbd286ab733060e68d3071589cad7aa506a9a34dc80"
+    },
+    "SOURCE/amc_a5_operator_tender_renderer.py": {
+      "kind": "portable_template",
+      "path": "templates/5ecc34c1da4b23084bb1a453-amc_a5_operator_tender_renderer.py.in",
+      "template_sha256": "5ecc34c1da4b23084bb1a4531c0671afaf9337e92891251af114c94bcde7cdde"
+    },
+    "SOURCE/amc_a5_partial_attempt.py": {
+      "git_blob": "811aa428919c1973d9fba422b78cc387e255c9a8",
+      "kind": "canonical_tracked",
+      "path": "tools/company_mc_dtr_partial_attempt.py"
+    },
+    "SOURCE/build_draft.py": {
+      "kind": "portable_template",
+      "path": "templates/d7489b3df1c2d72aabacc33d-build_draft.py.in",
+      "template_sha256": "d7489b3df1c2d72aabacc33d96e5626536c0b2ebb142d816daf837bf314966dd"
+    },
+    "SOURCE/test_native_readside.py": {
+      "kind": "portable_template",
+      "path": "templates/be62459d7236bd52d1edeace-test_native_readside.py.in",
+      "template_sha256": "be62459d7236bd52d1edeacef4f966fbace20192f14be53d2ec83386ba462e66"
+    },
+    "V2/ADMITTED_MAIN.py": {
+      "kind": "portable_template",
+      "path": "templates/019e8091593d5e979336e5ce-ADMITTED_MAIN.py.in",
+      "template_sha256": "019e8091593d5e979336e5ce5baf5d0f0a5e367e8b263358547c378f09ff6e3b"
+    },
+    "V2/amc_a5_owner_home.py": {
+      "kind": "portable_template",
+      "path": "templates/e48c51bf169f5dd1ee7a3aaa-amc_a5_owner_home.py.in",
+      "template_sha256": "e48c51bf169f5dd1ee7a3aaa42b0c9ff415e7fd2b0a38ad8107a2cf741259825"
+    },
+    "V2/amc_a5_owner_server.py": {
+      "kind": "portable_template",
+      "path": "templates/329bf885639822ea837edcfc-amc_a5_owner_server.py.in",
+      "template_sha256": "329bf885639822ea837edcfcc3d34a6c843632372281018bd803c03ec3cda835"
+    },
+    "V2/amc_a5_tender_renderer.py": {
+      "kind": "portable_template",
+      "path": "templates/80f175d2836c063c35238428-amc_a5_tender_renderer.py.in",
+      "template_sha256": "80f175d2836c063c35238428c2b584e86f99c865443846eafc0f901283a9e1ac"
+    },
+    "V2/amc_a5_ui_launcher.py": {
+      "kind": "portable_template",
+      "path": "templates/5c309dafac646b74c40be872-amc_a5_ui_launcher.py.in",
+      "template_sha256": "5c309dafac646b74c40be8727ee7244f42ccdb08b7c52a1d083ee9706cc047d5"
+    },
+    "V3/ADMITTED_MAIN.py": {
+      "kind": "portable_template",
+      "path": "templates/4a2912a57106edae22fa15da-ADMITTED_MAIN.py.in",
+      "template_sha256": "4a2912a57106edae22fa15daf9db78242a2ef0bc19509da1f47755b8f2f149ab"
+    },
+    "V3/COVERAGE_FACTORY.py": {
+      "kind": "portable_template",
+      "path": "templates/56bd476f9dd1f57aa223fc43-COVERAGE_FACTORY.py.in",
+      "template_sha256": "56bd476f9dd1f57aa223fc4351cb08c9b6d0e0e04cd3a24d4ae69a9f64ab9013"
+    },
+    "V3/amc_a5_coverage_runtime.py": {
+      "git_blob": "4fc88cbed6ebcfd7d591bbc924b736c0a8f17a26",
+      "kind": "canonical_tracked",
+      "path": "tools/company_mc_owner_coverage_runtime.py"
+    },
+    "V3/amc_a5_current_read_launcher.py": {
+      "kind": "portable_template",
+      "path": "templates/f2f1aa37babe24e8daa794e6-amc_a5_current_read_launcher.py.in",
+      "template_sha256": "f2f1aa37babe24e8daa794e61c26e17dd09cfff3e6c1c5f6ca04cdc0023a97c6"
+    },
+    "V3/amc_a5_positive19_scope.py": {
+      "kind": "portable_template",
+      "path": "templates/fb7b8076ed51bf9fb58b9b9b-amc_a5_positive19_scope.py.in",
+      "template_sha256": "fb7b8076ed51bf9fb58b9b9bf20b2fcee1a0f31cb9ed31bb893c71864dfc41d9"
+    },
+    "V3/build_exact_transforms.py": {
+      "kind": "portable_template",
+      "path": "templates/bbebf6926d7741604e189625-build_exact_transforms.py.in",
+      "template_sha256": "bbebf6926d7741604e1896255b65fadaa1b7e37ad6bdf5e9a888c99053dfacf6"
+    },
+    "V4/A4-SERVER-ACCEPTED.py": {
+      "kind": "portable_template",
+      "path": "templates/810ec4e5998d24508dca2289-A4-SERVER-ACCEPTED.py.in",
+      "template_sha256": "810ec4e5998d24508dca22896d990e067f6268528f3738282280ec0cd66dde6f"
+    },
+    "V4/A4-SERVER-BASE.py": {
+      "kind": "portable_template",
+      "path": "templates/1b82e4f3cdb0235c9f521a10-A4-SERVER-BASE.py.in",
+      "template_sha256": "1b82e4f3cdb0235c9f521a10701010a49b89aad8ba9ecbe92b2426de2a88a42a"
+    },
+    "V4/A4-page.py": {
+      "kind": "portable_template",
+      "path": "templates/88f0d83f7444bd4ff179b3d4-A4-page.py.in",
+      "template_sha256": "88f0d83f7444bd4ff179b3d4b9506fc8096fb9b997ceb0c26318f1f16521dddf"
+    },
+    "V4/A4-review.py": {
+      "kind": "portable_template",
+      "path": "templates/111cecd55d4a7f079f066d0b-A4-review.py.in",
+      "template_sha256": "111cecd55d4a7f079f066d0b59910d2176123df8c7dd377ab29ed6ff9b1c6357"
+    },
+    "V4/A4-service.py": {
+      "kind": "portable_template",
+      "path": "templates/66e856c094396ceaf7c2b94e-A4-service.py.in",
+      "template_sha256": "66e856c094396ceaf7c2b94ec379c26f5adacf9d5eeba2d7238b5e31fe491c72"
+    },
+    "V4/ADMITTED_MAIN.py": {
+      "kind": "portable_template",
+      "path": "templates/228a460329c383fb4a36d491-ADMITTED_MAIN.py.in",
+      "template_sha256": "228a460329c383fb4a36d49164cc01f71afb671f74ae8c95d1c6dd352a970b2e"
+    },
+    "V4/AMALGAMATED-SERVER.py": {
+      "kind": "portable_template",
+      "path": "templates/48098dcf5b3a17d9b4c68cc3-AMALGAMATED-SERVER.py.in",
+      "template_sha256": "48098dcf5b3a17d9b4c68cc36a89e73e40fff8991a867cb58805f5c4a1698323"
+    },
+    "V4/DTR-BASE.py": {
+      "kind": "portable_template",
+      "path": "templates/96c1f7dc9cb2ef32a7567505-DTR-BASE.py.in",
+      "template_sha256": "96c1f7dc9cb2ef32a75675053fb73758247fe0dc1659e3401e198b09abbcd770"
+    },
+    "V4/DTR-VISIBLE.py": {
+      "kind": "portable_template",
+      "path": "templates/88a9925013bd56dea9ab3b0c-DTR-VISIBLE.py.in",
+      "template_sha256": "88a9925013bd56dea9ab3b0c59de205a3cf0eeea098d9601abea3334c8ffc105"
+    },
+    "V4/amc_a4_batch_owner_server.py": {
+      "kind": "portable_template",
+      "path": "templates/21a356d17590f6bb0c86cb9c-amc_a4_batch_owner_server.py.in",
+      "template_sha256": "21a356d17590f6bb0c86cb9c05ee460b26db63c632d6e5750dd6d7b8ad19617d"
+    },
+    "V4/amc_a4_batch_page.py": {
+      "kind": "portable_template",
+      "path": "templates/e19938ea788f05281ec906cb-amc_a4_batch_page.py.in",
+      "template_sha256": "e19938ea788f05281ec906cbaf041ae125f3cedd5435f736dbb9886d4769e15f"
+    },
+    "V4/amc_a4_batch_review.py": {
+      "kind": "portable_template",
+      "path": "templates/111cecd55d4a7f079f066d0b-amc_a4_batch_review.py.in",
+      "template_sha256": "111cecd55d4a7f079f066d0b59910d2176123df8c7dd377ab29ed6ff9b1c6357"
+    },
+    "V4/amc_a4_batch_service.py": {
+      "kind": "portable_template",
+      "path": "templates/0d351290c95bf3dca0f497fb-amc_a4_batch_service.py.in",
+      "template_sha256": "0d351290c95bf3dca0f497fb684300d08d15412d27edc031523f184899b0e55c"
+    },
+    "V4/amc_a5_batch_v4_launcher.py": {
+      "kind": "portable_template",
+      "path": "templates/7e86dcd4f97930508ac0a74a-amc_a5_batch_v4_launcher.py.in",
+      "template_sha256": "7e86dcd4f97930508ac0a74a9d0b18d67e3ea31932b4c40948eb5f25b98532e5"
+    },
+    "V4/amc_a5_operator_home.py": {
+      "kind": "portable_template",
+      "path": "templates/382bf4d367d137a6f7155154-amc_a5_operator_home.py.in",
+      "template_sha256": "382bf4d367d137a6f7155154754597dc98cfc687cd6649424042e85541cd79b0"
+    },
+    "V4/amc_a5_operator_tender_renderer.py": {
+      "kind": "portable_template",
+      "path": "templates/8f78b0f8bb3620921ce42557-amc_a5_operator_tender_renderer.py.in",
+      "template_sha256": "8f78b0f8bb3620921ce42557d6aa5597349df904de9717358d91988cce7d0455"
+    },
+    "V4/build_exact_batch.py": {
+      "kind": "portable_template",
+      "path": "templates/451b315d3a744130f0aedc94-build_exact_batch.py.in",
+      "template_sha256": "451b315d3a744130f0aedc942ecfe6109a5a5455f46866e457ab83906803f1d9"
+    },
+    "V5/amc_a5_operator_home.py": {
+      "kind": "portable_template",
+      "path": "templates/1fd2658f61475d7261c5663b-amc_a5_operator_home.py.in",
+      "template_sha256": "1fd2658f61475d7261c5663b59e00dd934de66c4c005f793c95a1aece0b58249"
+    },
+    "V5/amc_a5_operator_tender_renderer.py": {
+      "kind": "portable_template",
+      "path": "templates/5ecc34c1da4b23084bb1a453-amc_a5_operator_tender_renderer.py.in",
+      "template_sha256": "5ecc34c1da4b23084bb1a4531c0671afaf9337e92891251af114c94bcde7cdde"
+    },
+    "V5/amc_a5_partial_attempt.py": {
+      "git_blob": "811aa428919c1973d9fba422b78cc387e255c9a8",
+      "kind": "canonical_tracked",
+      "path": "tools/company_mc_dtr_partial_attempt.py"
+    },
+    "V5/amc_a5_scoped_progress_read.py": {
+      "kind": "portable_template",
+      "path": "templates/83b621c1b99e6ac9793b1c9c-amc_a5_scoped_progress_read.py.in",
+      "template_sha256": "83b621c1b99e6ac9793b1c9c2df977b1e63ad75179da2d30ea6a07c2a9138a03"
+    },
+    "V5/amc_a5_scoped_progress_v5_launcher.py": {
+      "kind": "portable_template",
+      "path": "templates/f3bc765c95571eb644ad3d9a-amc_a5_scoped_progress_v5_launcher.py.in",
+      "template_sha256": "f3bc765c95571eb644ad3d9a6f1e6ef6c8aecc478967ca15a1c4623a1bd3c78e"
+    },
+    "V6/amc_a5_finite_policy.py": {
+      "kind": "portable_template",
+      "path": "templates/9d7cd78066ee0e87b65e61b7-amc_a5_finite_policy.py.in",
+      "template_sha256": "9d7cd78066ee0e87b65e61b7a18b97c42bf2aa6f7abac2e8f319dc602fdefde6"
+    },
+    "V6/amc_a5_finite_reader.py": {
+      "git_blob": "7185926cc6e99541ba951b76ee6994abd1ce5bf2",
+      "kind": "canonical_tracked",
+      "path": "tools/company_mc_dtr_finite.py"
+    },
+    "V6/amc_a5_finite_v6_launcher.py": {
+      "kind": "portable_template",
+      "path": "templates/1e41c9515c7abc0b0405e757-amc_a5_finite_v6_launcher.py.in",
+      "template_sha256": "1e41c9515c7abc0b0405e75789083741490bb10fa36e59450f2799d965bbe312"
+    },
+    "V6/amc_a5_operator_home.py": {
+      "kind": "portable_template",
+      "path": "templates/002233452c79d9bf20027a9d-amc_a5_operator_home.py.in",
+      "template_sha256": "002233452c79d9bf20027a9d4a066020378b9ab2e52f56418f2821262127c2d6"
+    },
+    "V6/amc_a5_operator_tender_renderer.py": {
+      "kind": "portable_template",
+      "path": "templates/ec365cd1cc15ff824b1fb05a-amc_a5_operator_tender_renderer.py.in",
+      "template_sha256": "ec365cd1cc15ff824b1fb05a519fef5526413d08919056bc6967203a287af620"
+    },
+    "V7/amc_a5_operator_home.py": {
+      "kind": "portable_template",
+      "path": "templates/0d80dc8b299b2adc82e6d0df-amc_a5_operator_home.py.in",
+      "template_sha256": "0d80dc8b299b2adc82e6d0dfd81dabf16d9a1ad7564204fce5e66ad08c38dca6"
+    },
+    "V7/amc_a5_operator_tender_renderer.py": {
+      "kind": "portable_template",
+      "path": "templates/881abcf2206506dee3adf0aa-amc_a5_operator_tender_renderer.py.in",
+      "template_sha256": "881abcf2206506dee3adf0aa2081aca53ecd679c5b065b076d9b366a339e7dd2"
+    },
+    "V7/amc_a7_owner_project_sources.py": {
+      "git_blob": "e93a3a04b367a681cd623b010d208842a91ec006",
+      "kind": "canonical_tracked",
+      "path": "tools/company_mc_owner_sources_view.py"
+    },
+    "V7/amc_a7_owner_ui_launcher.py": {
+      "kind": "portable_template",
+      "path": "templates/dca4d78c9d79b292cb03f31d-amc_a7_owner_ui_launcher.py.in",
+      "template_sha256": "dca4d78c9d79b292cb03f31db2371204dad9bd7a172c8fd60d44226c1f511da4"
+    },
+    "V8/amc_a4_batch_owner_server.py": {
+      "kind": "portable_template",
+      "path": "templates/e70edfdc9aad5c86b615cd28-amc_a4_batch_owner_server.py.in",
+      "template_sha256": "e70edfdc9aad5c86b615cd28ed23b255da8567004973da35b0c51d5b88f78cd4"
+    },
+    "V8/amc_a5_operator_home.py": {
+      "kind": "portable_template",
+      "path": "templates/0e9c95dd77887e6b1e015951-amc_a5_operator_home.py.in",
+      "template_sha256": "0e9c95dd77887e6b1e01595172ee7aeba4b9ab9f0399399595f3e1ebf258ee7b"
+    },
+    "V8/amc_a5_operator_tender_renderer.py": {
+      "kind": "portable_template",
+      "path": "templates/a5bf5ac8f48be898f6940aca-amc_a5_operator_tender_renderer.py.in",
+      "template_sha256": "a5bf5ac8f48be898f6940acac92d389295fbf4582cd90a7495a91d6d5399fd10"
+    },
+    "V8/amc_a8_dated_filter_launcher.py": {
+      "kind": "portable_template",
+      "path": "templates/5f72721561e6ec678fe51f2a-amc_a8_dated_filter_launcher.py.in",
+      "template_sha256": "5f72721561e6ec678fe51f2a32b7457c9744042c130a380710d7decea790887e"
+    }
+  },
+  "status": "SOURCE_RECONSTRUCTION_ONLY_NO_RUNTIME_ADMISSION"
+}

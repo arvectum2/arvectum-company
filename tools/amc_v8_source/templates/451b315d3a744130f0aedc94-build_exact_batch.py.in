@@ -1,0 +1,30 @@
+from pathlib import Path
+import subprocess
+HERE=Path(__file__).resolve().parent
+V2=Path('AMC_PRIVATE_SLOT_000000_')
+V3=Path('AMC_PRIVATE_SLOT_000001_')
+def one(raw,a,b):
+    if raw.count(a)!=1:raise RuntimeError('exact batch preimage mismatch')
+    return raw.replace(a,b,1)
+def server_transform(raw):
+    raw=one(raw,b'from tools.company_mc_owner_tender_batch_service import OwnerBatchApprovalService',b'from amc_a4_batch_service import OwnerBatchApprovalService')
+    raw=one(raw,b'from tools.company_mc_owner_tender_batch_service import parse_batch_query',b'from amc_a4_batch_service import parse_batch_query')
+    return one(raw,b'from amc_a5_owner_home import render_amc_home, _awm_link',b'from amc_a5_operator_home import render_amc_home, _awm_link')
+def page_transform(raw):
+    return one(raw,b'from tools import company_mc_owner_tender_batch_review as batch',b'import amc_a4_batch_review as batch')
+def service_transform(raw):
+    raw=one(raw,b'from tools import company_mc_owner_tender_batch_review as B',b'import amc_a4_batch_review as B')
+    return one(raw,b'from tools import company_mc_owner_tender_batch_page as U',b'import amc_a4_batch_page as U')
+def main_transform(raw):
+    raw=one(raw,b'from amc_a5_owner_server import handler_for,HTTPServer',b'from amc_a4_batch_owner_server import handler_for,HTTPServer')
+    raw=one(raw,b'            reg._publish_after_commit()\n            handler=handler_for(cfg,registry_service=reg,analysis_service=analysis,tender_approval_service=approval)',b'            from amc_a4_batch_service import OwnerBatchApprovalService,BatchLedger\n            batch=OwnerBatchApprovalService(binding=approval.binding,port=approval,registry_port=reg.tenders,host=cfg["host"],ledger=BatchLedger(batch_ledger_path),clock=clock,won_scope=batch_won_scope())\n            reg._publish_after_commit()\n            handler=handler_for(cfg,registry_service=reg,analysis_service=analysis,tender_approval_service=approval,tender_batch_approval_service=batch)')
+    return raw
+
+def merged_server():
+    return subprocess.run(['/usr/bin/git','merge-file','-p',str(V2/'amc_a5_owner_server.py'),str(HERE/'A4-SERVER-BASE.py'),str(HERE/'A4-SERVER-ACCEPTED.py')],check=True,capture_output=True,timeout=5).stdout
+
+if __name__=='__main__':
+    pairs={'amc_a4_batch_owner_server.py':server_transform(merged_server()),'amc_a4_batch_page.py':page_transform((HERE/'A4-page.py').read_bytes()),'amc_a4_batch_review.py':(HERE/'A4-review.py').read_bytes(),'amc_a4_batch_service.py':service_transform((HERE/'A4-service.py').read_bytes()),'ADMITTED_MAIN.py':main_transform((V3/'ADMITTED_MAIN.py').read_bytes())}
+    for name,raw in pairs.items():
+        compile(raw,name,'exec')
+        with (HERE/name).open('xb') as f:f.write(raw)

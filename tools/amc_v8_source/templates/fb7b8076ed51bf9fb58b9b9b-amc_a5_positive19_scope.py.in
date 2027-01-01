@@ -1,0 +1,95 @@
+"""Exact future final matched coverage133 release scope; read-only proof.
+
+No active scope is minted here. Callers pass independently pinned actual final
+receipt and owner/package authorization, not caller-supplied identities.
+"""
+from dataclasses import dataclass,field
+from amc_a5_coverage_runtime import CurrentRegistration
+from pathlib import Path
+import hashlib,json,os,plistlib,re,socket,stat,subprocess
+
+D=Path('AMC_PRIVATE_SLOT_000000_')
+P=Path('AMC_PRIVATE_SLOT_000001_')
+IPC=Path.home()/'AMC_PRIVATE_SLOT_000002_/ta-chat-ipc'
+DB=Path.home()/'AMC_PRIVATE_SLOT_000003_/amc-owner-registry-service'
+SCOPE='SCHEMA133_BACKEND_DAILY_TA_AMC_AND_EXACT_POSITIVE19'
+POS_SCOPE='EXACT_19_POSITIVE_FIELD_REVIEW_RECEIPTS_ONLY'
+STANDING='AMC_PRIVATE_SLOT_000004_'
+
+def need(ok):
+    if not ok:raise PermissionError('positive review live scope not admitted')
+def hex64(v):return type(v) is str and re.fullmatch(r'[a-f0-9]{64}',v) is not None
+def sha(b):return hashlib.sha256(b).hexdigest()
+def exact(path,pin,private=True):
+    need(hex64(pin) and path.resolve(strict=True)==path)
+    st=path.lstat();need(stat.S_ISREG(st.st_mode) and st.st_uid==os.getuid() and st.st_nlink==1 and (not private or stat.S_IMODE(st.st_mode)==0o600) and st.st_size<=1048576)
+    with os.fdopen(os.open(path,os.O_RDONLY|os.O_NOFOLLOW),'rb') as f:
+        need(os.fstat(f.fileno())==st);raw=f.read(1048577);need(os.fstat(f.fileno())==st==path.lstat())
+    need(sha(raw)==pin);return raw
+def doc(path,pin):return json.loads(exact(path,pin))
+def registration(label,path,pin,pid,started):
+    pl=plistlib.loads(exact(path,pin,False));need(pl['Label']==label and type(pid) is int and pid>1 and type(started) is str and started)
+    r=subprocess.run(['/bin/launchctl','print',f'gui/{os.getuid()}/{label}'],capture_output=True,check=True,timeout=5)
+    lines=[ln.strip() for ln in r.stdout.decode().splitlines()];need(lines.count('path = '+str(path))==1 and lines.count('pid = '+str(pid))==1 and lines.count('state = running')==1 and lines.count('arguments = {')==1)
+    i=lines.index('arguments = {');j=lines.index('}',i+1);need(lines[i+1:j]==pl['ProgramArguments'])
+    start=subprocess.run(['/bin/ps','-p',str(pid),'-o','lstart='],capture_output=True,check=True,timeout=5).stdout.decode().strip();need(' '.join(start.split())==' '.join(started.split()))
+    os.kill(pid,0)
+def socket_equal(record,path,full=True):
+    st=path.lstat();need(stat.S_ISSOCK(st.st_mode) and st.st_uid==os.getuid() and stat.S_IMODE(st.st_mode)==0o600 and record=={'path':str(path),'dev':st.st_dev,'ino':st.st_ino,'mode':384})
+    if full:
+        with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as client:
+            client.settimeout(.5);need(client.connect_ex(str(path))==0)
+    need(path.lstat()==st)
+
+@dataclass(frozen=True,slots=True)
+class MatchedPositive19Scope:
+    owner: object
+    package_sha256: str
+    owner_approval_sha256: str
+    final_sha256: str
+    positive_plan_sha256: str
+    positive_approval_sha256: str
+    current_registration: CurrentRegistration
+    base_admission_sha256: str
+    positive_registration_sha256: str
+    _captured: bool=field(default=False,init=False,compare=False,repr=False)
+
+    def verify_before_marker(self,raw):
+        raise PermissionError("read scope cannot grant positive registration")
+
+    def __call__(self,owner,package,plan,approval):
+        return self._verify(owner,package,plan,approval,None,not self._captured)
+
+    def check_full(self):
+        return self._verify(self.owner,self.package_sha256,self.positive_plan_sha256,self.positive_approval_sha256,None,True)
+
+    def _verify(self,owner,package,plan,approval,marker_raw,full):
+        need(owner==self.owner and owner.organization_id=='arvectum' and (package,plan,approval)==(self.package_sha256,self.positive_plan_sha256,self.positive_approval_sha256))
+        pkg=doc(D/'COMBINED-COVERAGE133.private.json',package);actual=doc(D/'OWNER-APPROVAL.private.json',self.owner_approval_sha256)
+        need(pkg['schema']=='ta.owner-coverage133-deployment/1' and pkg['state']=='STAGED_NOT_AUTHORIZED' and pkg['combined_ready'] is True and pkg['standing_policy_reference']==STANDING and pkg['positive19_plan']=={'path':str(P/'POSITIVE19-INACTIVE-PLAN.private.json'),'sha256':plan})
+        need(actual['schema']=='ta.owner-coverage133-release-authorization/1' and actual['package_sha256']==package and actual['actual_owner_confirmed'] is True and actual['scope']==SCOPE and actual['standing_policy_reference']==STANDING and all(re.fullmatch(r'Sentinel_[a-f0-9]{32}',actual[k]) for k in ('owner_message_id','owner_reply_to')) and len({actual['owner_message_id'],actual['owner_reply_to'],STANDING})==3)
+        pos=json.loads(marker_raw) if marker_raw is not None else doc(P/'OWNER-POSITIVE19-APPROVAL.private.json',approval)
+        need(pos=={'schema':'ta.owner-positive19-authorization/1','approved_package_sha256':package,'positive19_plan_sha256':plan,'scope':POS_SCOPE,'actual_owner_confirmed':True,'owner_message_id':actual['owner_message_id'],'owner_reply_to':actual['owner_reply_to'],'approved_at_utc':actual['approved_at_utc']})
+        f=doc(D/'FINAL-OPERATIONAL-RECEIPT.private.json',self.final_sha256);need(f['schema']=='ta.owner-coverage133-operational-receipt/1' and f['state']=='TA_COVERAGE133_ACTIVE' and f['package_sha256']==package and f['owner_approval_sha256']==self.owner_approval_sha256 and f['no_business_data_writes_at_activation'] is True and f['coverage_revision_at_activation']==0)
+        b=doc(DB/'db-binding-coverage133.json',f['coverage133_db_binding_sha256']);act=doc(DB/'coverage133-database-activation-receipt.json',f['coverage133_activation_sha256']);need(b['schema_revision']=='133_owner_coverage_stream' and b['admitted'] is True and act['package_sha256']==package and act['head']==b['schema_revision'] and act['role_grants_verified'] is True and act['preexisting_rows_preserved'] is True and act['coverage_table_empty'] is True)
+        t=doc(IPC/'AMC_PRIVATE_SLOT_000005_.json',f['ta_ready_sha256']);a=doc(IPC/'AMC_PRIVATE_SLOT_000006_.json',f['arc_ready_sha256']);m=f['amc_result'];receipt=doc(Path(m['receipt_path']),m['receipt_sha256'])
+        actor=sha(owner.actor_id.encode());need(t['schema']=='tender.arc-owner-chat-readiness/3' and t['write_mode']=='PROTECTED_PLUS_APPEND' and t['approved_package_sha256']==package and t['owner_actor_sha256']==actor and t['coverage133_db_binding_sha256']==f['coverage133_db_binding_sha256'] and t['db_schema']==b['schema_revision'] and t['source_commit']==b['ta_source_release'])
+        need(a['schema']=='tender.arc-review-readiness/3' and a['state']=='ARC_REVIEW_READY' and a['approved_package_sha256']==package and a['ta_readiness_sha256']==f['ta_ready_sha256'] and a['coverage133_db_binding_sha256']==f['coverage133_db_binding_sha256'] and a['owner_actor_sha256']==actor and a['ta_source_commit']==t['source_commit'])
+        need(receipt['state']==pkg['amc_active_state'] and receipt['package_sha256']==package and receipt['ta_readiness_sha256']==f['ta_ready_sha256'] and receipt['arc_readiness_sha256']==f['arc_ready_sha256'] and receipt['coverage133_db_binding_sha256']==f['coverage133_db_binding_sha256'] and receipt['portal_plist_sha256']==m['portal_plist_sha256'] and receipt['strict_owner_ui'] is True and receipt['owner_registry']==200 and receipt['analysis_http']==200 and receipt['no_test_mutation'] is True)
+        regs=f['owned_registrations'];tr,ar,mr=(regs[k] for k in ('ta','arc','amc'));need(tr['pid']==t['pid'] and ar['pid']==a['gateway_pid'] and mr==receipt['owned_registration'])
+        # Full launchctl/argv/start and sockets once per request/transaction;
+        # all subsequent callbacks recheck every exact file, process alive and
+        # inode identity. Explicit full proof at transaction/acceptance edges.
+        if full:
+            registration(t['service_label'],Path(pkg['prior_ta_plist']['path']),pkg['ta_candidate_plist']['sha256'],tr['pid'],tr['started'])
+            registration('com.arvectum.AMC_PRIVATE_SLOT_000007_',Path.home()/'Library/LaunchAgents/com.arvectum.AMC_PRIVATE_SLOT_000008_.plist',a['gateway_plist_sha256'],ar['pid'],ar['started'])
+            need(type(self.current_registration) is CurrentRegistration and self.current_registration.verify_for_positive19(base_admission_sha256=self.base_admission_sha256,historical_final_sha256=self.final_sha256,historical_positive19_sha256=self.positive_registration_sha256,full=full) is True)
+        else:
+            for pid in (tr['pid'],ar['pid']):os.kill(pid,0)
+            exact(Path(pkg['prior_ta_plist']['path']),pkg['ta_candidate_plist']['sha256'],False)
+            exact(Path.home()/'Library/LaunchAgents/com.arvectum.AMC_PRIVATE_SLOT_000009_.plist',a['gateway_plist_sha256'],False)
+            need(type(self.current_registration) is CurrentRegistration and self.current_registration.verify_for_positive19(base_admission_sha256=self.base_admission_sha256,historical_final_sha256=self.final_sha256,historical_positive19_sha256=self.positive_registration_sha256,full=full) is True)
+        socket_equal(t['socket'],IPC/'ta.sock',full);socket_equal(t['append_socket'],IPC/'append.sock',full);socket_equal(a['socket'],IPC/'review.sock',full)
+        need(doc(D/'FINAL-OPERATIONAL-RECEIPT.private.json',self.final_sha256)==f and doc(IPC/'AMC_PRIVATE_SLOT_000010_.json',f['ta_ready_sha256'])==t)
+        if marker_raw is None:object.__setattr__(self,"_captured",True)
+        return True

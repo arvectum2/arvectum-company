@@ -1,0 +1,119 @@
+"""Exact owner-native batch review extension; prior V3 and V2 immutable.
+No direct execution, DB writes, new organization, or automatic approval.
+"""
+import hashlib,importlib.util,json,os,plistlib,re,stat,sys
+from datetime import datetime,timezone
+from pathlib import Path
+HERE=Path(__file__).resolve().parent
+V3=Path('AMC_PRIVATE_SLOT_000000_')
+V3_MAN='AMC_PRIVATE_SLOT_000001_';V3_AUTH='AMC_PRIVATE_SLOT_000002_';V3_IA='AMC_PRIVATE_SLOT_000003_';V3_PLIST='AMC_PRIVATE_SLOT_000004_';V3_LAUNCH='AMC_PRIVATE_SLOT_000005_'
+A4_R2_IA_PATH=Path('AMC_PRIVATE_SLOT_000006_');A4_R2_IA='AMC_PRIVATE_SLOT_000007_'
+A4_IA_PATH=Path('AMC_PRIVATE_SLOT_000008_')
+A4_IA='AMC_PRIVATE_SLOT_000009_';A4_COMMIT='AMC_PRIVATE_SLOT_000010_';A4_TREE='AMC_PRIVATE_SLOT_000011_'
+A4_PINS={'A4-SERVER-BASE.py':'AMC_PRIVATE_SLOT_000012_','A4-SERVER-ACCEPTED.py':'AMC_PRIVATE_SLOT_000013_','A4-review.py':'AMC_PRIVATE_SLOT_000014_','A4-page.py':'AMC_PRIVATE_SLOT_000015_','A4-service.py':'AMC_PRIVATE_SLOT_000016_'}
+WON_SCOPE=Path('AMC_PRIVATE_SLOT_000017_')
+WON_SCOPE_SHA='AMC_PRIVATE_SLOT_000018_';WON_PACKET_SHA='AMC_PRIVATE_SLOT_000019_'
+DTR_NATIVE=Path('AMC_PRIVATE_SLOT_000020_')
+DTR_NATIVE_SHA='AMC_PRIVATE_SLOT_000021_';DTR_SOURCE='AMC_PRIVATE_SLOT_000022_'
+DTR_PINS={'DTR-BASE.py':'AMC_PRIVATE_SLOT_000023_','DTR-VISIBLE.py':'AMC_PRIVATE_SLOT_000024_','amc_a5_operator_home.py':'AMC_PRIVATE_SLOT_000025_','amc_a5_operator_tender_renderer.py':'AMC_PRIVATE_SLOT_000026_'}
+LEDGER=Path('AMC_PRIVATE_SLOT_000027_');LABEL='com.arvectum.company.amc-owner-portal';SCOPE='OWNER_EXACT_BATCH_APPROVAL_AND_DTR_VISIBLE_STATUS'
+FILES=set(A4_PINS)|set(DTR_PINS)|{'PRIOR-V3.plist','AMALGAMATED-SERVER.py','amc_a4_batch_owner_server.py','amc_a4_batch_review.py','amc_a4_batch_page.py','amc_a4_batch_service.py','ADMITTED_MAIN.py','build_exact_batch.py','amc_a5_batch_v4_launcher.py'}
+ID=re.compile('Sentinel_[a-f0-9]{32}')
+def need(x):
+    if not x:raise RuntimeError('AMC batch V4 not admitted')
+def sha(raw):return hashlib.sha256(raw).hexdigest()
+def module(path,name,raw):
+    spec=importlib.util.spec_from_file_location(name,path);mod=importlib.util.module_from_spec(spec);exec(compile(raw,str(path),'exec'),mod.__dict__);return mod
+
+def check(manifest):
+    need(os.geteuid()==501 and HERE.resolve()==HERE and stat.S_IMODE(HERE.stat().st_mode)==0o700)
+    p=V3/'amc_a5_current_read_launcher.py';raw=p.read_bytes();need(sha(raw)==V3_LAUNCH)
+    v3=module(p,'amc_prior_v3_verified',raw);v2,vm,old,policy,v3content=v3.check(V3_MAN);v3.authorization(v2,V3_MAN,V3_AUTH,V3_IA)
+    m=v2.jread(HERE/'MANIFEST.json',manifest)
+    need(set(m)=={'schema','state','scope','source_commit','source_tree','source_independent_sha256','prior_submission_source_independent_sha256','v3_manifest_sha256','v3_authorization_sha256','v3_independent_sha256','prior_plist_sha256','ledger_path','won_scope_sha256','won_source_packet_sha256','dtr_source_commit','dtr_native_sha256','files','no_production_change'} and m['schema']=='amc.a5-batch-v4-admission/1' and m['state']=='STAGED_NOT_AUTHORIZED' and m['scope']==SCOPE and m['no_production_change'] is True)
+    need((m['source_commit'],m['source_tree'],m['source_independent_sha256'],m['v3_manifest_sha256'],m['v3_authorization_sha256'],m['v3_independent_sha256'],m['prior_plist_sha256'],m['ledger_path'])==(A4_COMMIT,A4_TREE,A4_IA,V3_MAN,V3_AUTH,V3_IA,V3_PLIST,str(LEDGER)))
+    need(m['prior_submission_source_independent_sha256']==A4_R2_IA)
+    old_ia=v2.jread(A4_R2_IA_PATH,A4_R2_IA);need(old_ia['schema']=='amc.a4-batch-route-source-independent-review/1' and old_ia['source_commit']=='AMC_PRIVATE_SLOT_000028_' and old_ia['verdict']=='GO' and old_ia['production_changed'] is False and old_ia['native_admission_granted'] is False and old_ia['per_id_native_gates_still_required'] is True)
+    ia=v2.jread(A4_IA_PATH,A4_IA);need(ia['schema']=='amc.a4-batch-won-route-source-independent-review/1' and ia['source_commit']==A4_COMMIT and ia['source_tree']==A4_TREE and ia['verdict']=='GO' and ia['production_changed'] is False and ia['native_admission_granted'] is False and ia['live_packet_and_release_still_require_separate_review'] is True and ia['isolated_https_browser']=={'fixture_submission_grants':5,'fixture_won_grants':4,'real_native_calls':0,'registry_writes':0,'same_origin':True})
+    need((m['won_scope_sha256'],m['won_source_packet_sha256'],m['dtr_source_commit'],m['dtr_native_sha256'])==(WON_SCOPE_SHA,WON_PACKET_SHA,DTR_SOURCE,DTR_NATIVE_SHA))
+    need(set(m['files'])==FILES and all(m['files'][n]==pin for n,pin in (A4_PINS|DTR_PINS).items()))
+    won=scope_data(v2)
+    content={name:v2.read(HERE/name,pin) for name,pin in m['files'].items()}
+    need(sha(content['PRIOR-V3.plist'])==V3_PLIST and content['PRIOR-V3.plist']==v3.derive_plist(v3content,V3_MAN,V3_AUTH,V3_IA))
+    tr=module(HERE/'build_exact_batch.py','amc_exact_batch_transform',content['build_exact_batch.py']);merged=tr.merged_server();need(merged==content['AMALGAMATED-SERVER.py'])
+    need(content['amc_a4_batch_owner_server.py']==tr.server_transform(merged) and content['amc_a4_batch_review.py']==content['A4-review.py'] and content['amc_a4_batch_page.py']==tr.page_transform(content['A4-page.py']) and content['amc_a4_batch_service.py']==tr.service_transform(content['A4-service.py']) and content['ADMITTED_MAIN.py']==tr.main_transform(v3content['ADMITTED_MAIN.py']))
+    v2.read(DTR_NATIVE,DTR_NATIVE_SHA)
+    import subprocess
+    dtr=subprocess.run(['/usr/bin/git','merge-file','-p',str(DTR_NATIVE),str(HERE/'DTR-BASE.py'),str(HERE/'DTR-VISIBLE.py')],check=True,capture_output=True,timeout=5).stdout
+    need(content['amc_a5_operator_tender_renderer.py']==dtr)
+    raw_home=v2.read(v3.V2/'amc_a5_owner_home.py',vm['overlay_files']['amc_a5_owner_home.py']['sha256']);old_home=b'from amc_a5_tender_renderer import render_tender_sections';need(raw_home.count(old_home)==1 and content['amc_a5_operator_home.py']==raw_home.replace(old_home,b'from amc_a5_operator_tender_renderer import render_tender_sections',1))
+    for n,b in content.items():
+        if n.endswith('.py'):compile(b,n,'exec')
+    need(FILES|{'MANIFEST.json'}<=set(x.name for x in HERE.iterdir())<=FILES|{'MANIFEST.json','AUTHORIZATION.json','INDEPENDENT.json'})
+    return v3,v2,vm,old,policy,v3content,m,content
+
+def scope_data(v2):
+    x=v2.jread(WON_SCOPE,WON_SCOPE_SHA)
+    need(set(x)=={'schema','source_packet_sha256','request_preimage_pairs'} and x['schema']=='amc.exact-won-scope/1' and x['source_packet_sha256']==WON_PACKET_SHA)
+    pairs=x['request_preimage_pairs'];need(type(pairs) is list and len(pairs)==4 and all(type(row) is list and len(row)==2 and all(type(y) is str and re.fullmatch('[a-f0-9]{64}',y) for y in row) for row in pairs))
+    need(len({row[0] for row in pairs})==len({row[1] for row in pairs})==4)
+    return x
+
+def authorization(v2,manifest,auth,ind):
+    ia=v2.jread(HERE/'INDEPENDENT.json',ind);need(set(ia)=={'schema','scope','manifest_sha256','verdict','reviewed_at_utc'} and ia['schema']=='amc.a5-batch-v4-independent/1' and ia['scope']==SCOPE and ia['manifest_sha256']==manifest and ia['verdict']=='GO')
+    a=v2.jread(HERE/'AUTHORIZATION.json',auth);need(set(a)=={'schema','scope','manifest_sha256','independent_sha256','v3_authorization_sha256','actual_owner_confirmed','owner_message_id','owner_reply_to','approved_at_utc'} and a['schema']=='amc.a5-batch-v4-authorization/1' and a['scope']==SCOPE and a['manifest_sha256']==manifest and a['independent_sha256']==ind and a['v3_authorization_sha256']==V3_AUTH and a['actual_owner_confirmed'] is True)
+    need(all(ID.fullmatch(a[k]) for k in ('owner_message_id','owner_reply_to')) and a['owner_message_id']!=a['owner_reply_to']);review=datetime.fromisoformat(ia['reviewed_at_utc']);approved=datetime.fromisoformat(a['approved_at_utc']);need(review.utcoffset() is not None and approved.utcoffset() is not None and review<=approved<=datetime.now(timezone.utc))
+
+def derive_plist(content,manifest,auth,ind):
+    pl=plistlib.loads(content['PRIOR-V3.plist']);args=list(pl['ProgramArguments'])
+    need(pl['Label']==LABEL and len(args)==8 and args[3]==str(V3/'amc_a5_current_read_launcher.py') and args[4:]==['--serve-active',V3_MAN,V3_AUTH,V3_IA] and pl['KeepAlive'] is True and pl['RunAtLoad'] is True)
+    args[3]=str(HERE/'amc_a5_batch_v4_launcher.py');args[5:]=[manifest,auth,ind];pl['ProgramArguments']=args
+    return plistlib.dumps(pl,sort_keys=True)
+
+def ledger_ready():
+    need(LEDGER.resolve(strict=True)==LEDGER)
+    st=LEDGER.lstat();need(stat.S_ISDIR(st.st_mode) and st.st_uid==os.geteuid() and stat.S_IMODE(st.st_mode)==0o700)
+
+def run():
+    args=sys.argv[1:];need(len(args)==2 and args[0]=='--validate-only' or len(args)==4 and args[0] in ('--verify-ready','--serve-active','--prepare-plist'))
+    v3,v2,vm,old,policy,v3content,m,content=check(args[1])
+    if args[0]=='--validate-only':
+        # Exercise actual native module import order with the original admitted
+        # base and no DB/provider or owner-op invocation.
+        base=module(v3.BASE/'run_amc_coverage133.py','amc_original_batch_validate_imports',v2.read(v3.BASE/'run_amc_coverage133.py',vm['base_launcher_sha256']))
+        for d in (v3.V2,V3,HERE):sys.path.insert(0,str(d))
+        base.admitted()
+        from amc_a4_batch_review import WonReviewScope
+        from amc_a4_batch_owner_server import handler_for
+        from amc_a4_batch_service import OwnerBatchApprovalService,BatchLedger
+        x=scope_data(v2);WonReviewScope(x['source_packet_sha256'],tuple(tuple(row) for row in x['request_preimage_pairs']))
+        need(callable(handler_for) and callable(OwnerBatchApprovalService) and callable(BatchLedger))
+        print(json.dumps({'state':'AMC_BATCH_V4_VALIDATED_NOT_AUTHORIZED','scope':SCOPE,'native_import_order_verified':True,'no_db_or_provider_access':True,'no_live_change':True}));return
+    authorization(v2,args[1],args[2],args[3]);plist=derive_plist(content,*args[1:]);pl=plistlib.loads(plist)
+    if args[0]=='--prepare-plist':sys.stdout.buffer.write(plist);return
+    ledger_ready()  # durable private directory, expressly prepared, no startup creation
+    base=module(v3.BASE/'run_amc_coverage133.py','amc_original_batch_admission',v2.read(v3.BASE/'run_amc_coverage133.py',vm['base_launcher_sha256']))
+    for d in (v3.V2,V3,HERE):sys.path.insert(0,str(d))
+    from amc_a5_coverage_runtime import ApprovedRegistration,capture_current_registration
+    def batch_won_scope():
+        from amc_a4_batch_review import WonReviewScope
+        x=scope_data(v2);return WonReviewScope(x['source_packet_sha256'],tuple(tuple(row) for row in x['request_preimage_pairs']))
+    def registration_factory(p,adm,result):
+        need(p['positive19_registration_receipt']==policy['positive19_registration_receipt'] and p['coverage133_final_receipt']==policy['coverage133_final_receipt'] and adm['mode']=='normal' and adm['package_sha256']==vm['base_package_sha256'])
+        need(type(result['owner_tenders']) is int and result['owner_tenders']>=0 and type(result['contracts']) is int and result['contracts']>=0)
+        artifacts={HERE/'MANIFEST.json':args[1],HERE/'AUTHORIZATION.json':args[2],HERE/'INDEPENDENT.json':args[3],A4_IA_PATH:A4_IA,A4_R2_IA_PATH:A4_R2_IA,WON_SCOPE:WON_SCOPE_SHA,
+                   V3/'MANIFEST.json':V3_MAN,V3/'AUTHORIZATION.json':V3_AUTH,V3/'INDEPENDENT.json':V3_IA,
+                   v3.V2/'MANIFEST.json':v3.V2_MAN,v3.V2/'AUTHORIZATION.json':v3.V2_AUTH,v3.V2/'INDEPENDENT.json':v3.V2_IA,
+                   v3.V2/'amc_a5_ui_launcher.py':vm['launcher_sha256'],v3.V2/'ADMITTED_MAIN.py':vm['admitted_main_sha256'],
+                   v3.BASE/('ADMISSION-'+v3.BASE_ADM+'.private.json'):v3.BASE_ADM,
+                   Path(p['coverage133_final_receipt']):v3.HIST_FINAL,Path(p['positive19_registration_receipt']):v3.HIST_POS}
+        artifacts.update({HERE/name:pin for name,pin in m['files'].items()})
+        artifacts.update({V3/name:pin for name,pin in old['files'].items()})
+        artifacts.update({v3.V2/name:row['sha256'] for name,row in vm['overlay_files'].items()})
+        approved=ApprovedRegistration(os.geteuid(),Path.home()/'Library/LaunchAgents'/(LABEL+'.plist'),sha(plist),tuple(pl['ProgramArguments']),Path(pl['WorkingDirectory']),args[1],args[3],args[2],v3.BASE_ADM,v3.HIST_FINAL,v3.HIST_POS,tuple(artifacts.items()));observation=capture_current_registration(approved);print(json.dumps(observation.audit(),sort_keys=True),flush=True);return observation
+    ns={'sys':sys,'json':json,'Path':Path,'datetime':datetime,'timezone':timezone,'registration_factory':registration_factory,'base_admission_sha256':v3.BASE_ADM,'positive_registration_sha256':v3.HIST_POS,'batch_ledger_path':LEDGER,'batch_won_scope':batch_won_scope}
+    ns.update({name:getattr(base,name) for name in v2.MAIN_BASE_GLOBALS});ns.update({name:getattr(base,name) for name in ('module_exact','jread','private')})
+    exec(compile(v3content['COVERAGE_FACTORY.py'],str(V3/'COVERAGE_FACTORY.py'),'exec'),ns)
+    exec(compile(content['ADMITTED_MAIN.py'],str(HERE/'ADMITTED_MAIN.py'),'exec'),ns)
+    ns['admitted_main']([args[0],v3.BASE_ADM])
+if __name__=='__main__':run()

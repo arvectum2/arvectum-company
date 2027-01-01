@@ -1,0 +1,137 @@
+"""Portal-only staged V7 project/DTR operator overlay. No independent or owner authorization generated here."""
+import hashlib,importlib.util,json,os,plistlib,re,stat,sys
+from datetime import datetime,timezone
+from pathlib import Path
+HERE=Path(__file__).resolve().parent
+V5=Path('AMC_PRIVATE_SLOT_000000_')
+V5_LAUNCH='AMC_PRIVATE_SLOT_000001_'
+V5_MAN='AMC_PRIVATE_SLOT_000002_'
+V5_AUTH='AMC_PRIVATE_SLOT_000003_'
+V5_IA='AMC_PRIVATE_SLOT_000004_'
+PRIOR_PLIST='AMC_PRIVATE_SLOT_000005_'
+V6=Path('AMC_PRIVATE_SLOT_000006_')
+V6_LAUNCH='AMC_PRIVATE_SLOT_000007_'
+V6_MAN='AMC_PRIVATE_SLOT_000008_'
+V6_AUTH='AMC_PRIVATE_SLOT_000009_'
+V6_IA='AMC_PRIVATE_SLOT_000010_'
+PROJECT_PREIMAGE=Path('AMC_PRIVATE_SLOT_000011_')
+PROJECT_PREIMAGE_PIN='AMC_PRIVATE_SLOT_000012_'
+META_PLIST='AMC_PRIVATE_SLOT_000013_'
+OWNER_CFG=Path('AMC_PRIVATE_SLOT_000014_')
+OWNER_CFG_PIN='AMC_PRIVATE_SLOT_000015_'
+PARSER=Path('AMC_PRIVATE_SLOT_000016_')
+PARSER_PIN='AMC_PRIVATE_SLOT_000017_'
+DTR_COMMIT='AMC_PRIVATE_SLOT_000018_'
+DTR_TREE='AMC_PRIVATE_SLOT_000019_'
+PROJECT_COMMIT='AMC_PRIVATE_SLOT_000020_'
+PROJECT_TREE='AMC_PRIVATE_SLOT_000021_'
+SCOPE='OWNER_ONLY_OPERATOR_PROJECT_DTR_UI_V7';LABEL='com.arvectum.company.amc-owner-portal'
+FILES={'PRIOR-V6.plist','DTR-PRESTAGE.json','amc_a5_operator_home.py','amc_a5_operator_tender_renderer.py','amc_a7_owner_project_sources.py','amc_a7_owner_ui_launcher.py'}
+def sha(raw):return hashlib.sha256(raw).hexdigest()
+def need(ok):
+    if not ok:raise RuntimeError('AMC owner V7 exact admission rejected')
+def module(path,name,raw):
+    spec=importlib.util.spec_from_file_location(name,path);m=importlib.util.module_from_spec(spec);exec(compile(raw,str(path),'exec'),m.__dict__);return m
+def prior_check():
+    path=V6/'amc_a5_finite_v6_launcher.py';raw=path.read_bytes();need(sha(raw)==V6_LAUNCH)
+    v6=module(path,'amc_prior_v6_verified',raw);t=v6.prior_check()
+    v2=t[2];global V6_CONTENT
+    V6_CONTENT=v6.check_v6(v2,V6_MAN);v6.authorize_v6(v2,V6_MAN,V6_AUTH,V6_IA)
+    need(sha(v6.derive_v6(V6_MAN,V6_AUTH,V6_IA))==PRIOR_PLIST)
+    global V4,SOURCE,SOURCE_MAN,SOURCE_IA_PATH,SOURCE_IA,V4_MAN,V4_AUTH,V4_IA
+    V4,SOURCE,SOURCE_MAN,SOURCE_IA_PATH,SOURCE_IA,V4_MAN,V4_AUTH,V4_IA=(getattr(v6,k) for k in ('V4','SOURCE','SOURCE_MAN','SOURCE_IA_PATH','SOURCE_IA','V4_MAN','V4_AUTH','V4_IA'))
+    return t
+
+def check_v7(v2,pin):
+    need(os.geteuid()==501 and HERE.resolve(strict=True)==HERE and stat.S_IMODE(HERE.lstat().st_mode)==0o700)
+    m=v2.jread(HERE/'MANIFEST.json',pin)
+    expected={'schema':'amc.owner-ui-v7-inert/1','scope':SCOPE,'state':'STAGED_NOT_AUTHORIZED','dtr_source_commit':DTR_COMMIT,'dtr_source_tree':DTR_TREE,'project_source_commit':PROJECT_COMMIT,'project_source_tree':PROJECT_TREE,'prior_plist_sha256':PRIOR_PLIST,'v6_manifest_sha256':V6_MAN,'v6_authorization_sha256':V6_AUTH,'v6_independent_sha256':V6_IA,'owner_config_sha256':OWNER_CFG_PIN,'parser_sha256':PARSER_PIN,'metadata_plist_sha256':META_PLIST,'project_shared_preimage_sha256':PROJECT_PREIMAGE_PIN,'production_changed':False}
+    need(set(m)==set(expected)|{'files'} and all(type(m[k]) is type(v) and m[k]==v for k,v in expected.items()) and set(m['files'])==FILES)
+    need(FILES|{'MANIFEST.json'}<=set(x.name for x in HERE.iterdir())<=FILES|{'MANIFEST.json','AUTHORIZATION.json','INDEPENDENT.json'})
+    for name,d in m['files'].items():v2.read(HERE/name,d)
+    v2.read(HERE/'PRIOR-V6.plist',PRIOR_PLIST);need(sha(OWNER_CFG.read_bytes())==OWNER_CFG_PIN and sha(PARSER.read_bytes())==PARSER_PIN and sha(PROJECT_PREIMAGE.read_bytes())==PROJECT_PREIMAGE_PIN)
+    need(sha((Path.home()/'Library/LaunchAgents/com.arvectum.company.amc-owner-metadata-refresh.plist').read_bytes())==META_PLIST)
+    return m
+def authorize_v7(v2,manifest,auth,ind):
+    ia=v2.jread(HERE/'INDEPENDENT.json',ind)
+    need(set(ia)=={'schema','scope','manifest_sha256','verdict','reviewed_at_utc'} and ia['schema']=='amc.owner-ui-v7-independent/1' and ia['scope']==SCOPE and ia['manifest_sha256']==manifest and ia['verdict']=='GO')
+    a=v2.jread(HERE/'AUTHORIZATION.json',auth)
+    need(set(a)=={'schema','scope','manifest_sha256','independent_sha256','actual_owner_confirmed','owner_message_id','owner_reply_to','approved_at_utc'} and a['schema']=='amc.owner-ui-v7-authorization/1' and a['scope']==SCOPE and a['manifest_sha256']==manifest and a['independent_sha256']==ind and a['actual_owner_confirmed'] is True)
+    need(all(re.fullmatch('Sentinel_[a-f0-9]{32}',a[k]) for k in ('owner_message_id','owner_reply_to')) and a['owner_message_id']!=a['owner_reply_to'])
+    i=datetime.fromisoformat(ia['reviewed_at_utc']);t=datetime.fromisoformat(a['approved_at_utc']);need(i.utcoffset() is not None and t.utcoffset() is not None and i<=t<=datetime.now(timezone.utc))
+def derive_v7(manifest,auth,ind):
+    raw=(HERE/'PRIOR-V6.plist').read_bytes();need(sha(raw)==PRIOR_PLIST)
+    p=plistlib.loads(raw);a=list(p['ProgramArguments']);need(p['Label']==LABEL and a[3:]==[str(V6/'amc_a5_finite_v6_launcher.py'),'--serve-active',V6_MAN,V6_AUTH,V6_IA])
+    a[3]=str(HERE/'amc_a7_owner_ui_launcher.py');a[5:]=[manifest,auth,ind];p['ProgramArguments']=a
+    return plistlib.dumps(p,sort_keys=True)
+def finite_preflight(cfg,now):
+    from amc_a5_finite_policy import read_policy
+    from amc_a5_scoped_progress_read import read_progress
+    import amc_a5_operator_home as home,amc_a5_operator_tender_renderer as renderer,amc_a7_owner_project_sources as projects
+    from tools.company_mc_owner_server import read_fixed
+    from tools import company_mc_dtr_active_shortlist as parser
+    need(Path(home.__file__)==HERE/'amc_a5_operator_home.py' and Path(renderer.__file__)==HERE/'amc_a5_operator_tender_renderer.py' and Path(projects.__file__)==HERE/'amc_a7_owner_project_sources.py' and Path(parser.__file__)==PARSER and home.render_section is projects.render_section)
+    from amc_a4_batch_owner_server import _TENDER_KEYS
+    v=read_fixed(cfg['data_directory'],'owner-amc-tenders.json');need(v['schema']=='company.mc.owner-tender-inputs/1' and type(v['inputs']) is dict and set(v['inputs'])<=_TENDER_KEYS and len(_TENDER_KEYS)==8)
+    f=read_policy(now)
+    try:partial=read_progress(v['inputs'].get('dtr_active_export'),now)
+    except (OSError,ValueError,TypeError,KeyError,OverflowError,AttributeError,RecursionError):partial={}
+    h=renderer.render_tender_sections(now=now,dtr_finite=f,dtr_partial_attempt=partial,**v['inputs'])
+    need(f['state'] in ('OBSERVED','DATED_ONLY','UNAVAILABLE') and all(t in h for t in ('Закупки · Арвектум','Закупки · Сионика')))
+    need(('data-amc-finite-observation=' in h)==(f['state']!='UNAVAILABLE'))
+    if f['state']!='UNAVAILABLE':need('Не весь рынок.' in h and 'Состояние источников и диагностика' in h)
+    return f['state']
+
+def run():
+    args=sys.argv[1:];need(len(args)==2 and args[0]=='--validate-only' or len(args)==4 and args[0] in ('--verify-ready','--serve-active','--prepare-plist'))
+    v4,v3,v2,vm,old,policy,v3content,m4,c4,m,content=prior_check()
+    manifest=check_v7(v2,args[1])
+    prior=plistlib.loads(v2.read(HERE/'PRIOR-V6.plist',PRIOR_PLIST))
+    need(sys.executable==prior['ProgramArguments'][0] and sys.version_info[:3]==(3,15,3) and sys.flags.isolated==1 and sys.dont_write_bytecode)
+    if args[0]!='--validate-only':
+        authorize_v7(v2,args[1],args[2],args[3]);plist=derive_v7(*args[1:]);pl=plistlib.loads(plist)
+        if args[0]=='--prepare-plist':sys.stdout.buffer.write(plist);return
+    v4.ledger_ready()
+    base=module(v3.BASE/'run_amc_coverage133.py','amc_original_v5_admission',v2.read(v3.BASE/'run_amc_coverage133.py',vm['base_launcher_sha256']))
+    for d in (v3.V2,v4.V3,V4,V5,V6,HERE):sys.path.insert(0,str(d))
+    if args[0]=='--validate-only':
+        _,cfg,*_=base.admitted();state=finite_preflight(cfg,datetime.now(timezone.utc))
+        print(json.dumps({'state':'AMC_OWNER_UI_V7_VALIDATED_NOT_AUTHORIZED','scope':SCOPE,'source_read_state':state,'native_import_order_verified':True,'no_db_or_provider_access':True,'no_live_change':True}));return
+    from amc_a5_coverage_runtime import ApprovedRegistration,capture_current_registration
+    def batch_won_scope():
+        from amc_a4_batch_review import WonReviewScope
+        x=v4.scope_data(v2);return WonReviewScope(x['source_packet_sha256'],tuple(tuple(row) for row in x['request_preimage_pairs']))
+    def admitted_with_scoped_preflight():
+        result=base.admitted()
+        if args[0]=='--verify-ready':
+            state=finite_preflight(result[1],datetime.now(timezone.utc))
+            print(json.dumps({'state':'AMC_OWNER_UI_V7_NATIVE_READONLY_PREFLIGHT','source_read_state':state,'metadata_inputs':8,'no_write':True}),flush=True)
+        return result
+    def registration_factory(p,adm,result):
+        need(p['positive19_registration_receipt']==policy['positive19_registration_receipt'] and p['coverage133_final_receipt']==policy['coverage133_final_receipt'] and adm['mode']=='normal' and adm['package_sha256']==vm['base_package_sha256'])
+        need(type(result['owner_tenders']) is int and result['owner_tenders']>=0 and type(result['contracts']) is int and result['contracts']>=0)
+        artifacts={HERE/'MANIFEST.json':args[1],HERE/'AUTHORIZATION.json':args[2],HERE/'INDEPENDENT.json':args[3],SOURCE/'STAGE-MANIFEST.json':SOURCE_MAN,SOURCE_IA_PATH:SOURCE_IA,
+                   V4/'MANIFEST.json':V4_MAN,V4/'AUTHORIZATION.json':V4_AUTH,V4/'INDEPENDENT.json':V4_IA,
+                   v4.A4_IA_PATH:v4.A4_IA,v4.A4_R2_IA_PATH:v4.A4_R2_IA,v4.WON_SCOPE:v4.WON_SCOPE_SHA,
+                   v4.V3/'MANIFEST.json':v4.V3_MAN,v4.V3/'AUTHORIZATION.json':v4.V3_AUTH,v4.V3/'INDEPENDENT.json':v4.V3_IA,
+                   v3.V2/'MANIFEST.json':v3.V2_MAN,v3.V2/'AUTHORIZATION.json':v3.V2_AUTH,v3.V2/'INDEPENDENT.json':v3.V2_IA,
+                   v3.V2/'amc_a5_ui_launcher.py':vm['launcher_sha256'],v3.V2/'ADMITTED_MAIN.py':vm['admitted_main_sha256'],
+                   v3.BASE/('ADMISSION-'+v3.BASE_ADM+'.private.json'):v3.BASE_ADM,
+                   Path(p['coverage133_final_receipt']):v3.HIST_FINAL,Path(p['positive19_registration_receipt']):v3.HIST_POS}
+        artifacts.update({V5/name:pin for name,pin in m['files'].items()})
+        artifacts.update({V5/'MANIFEST.json':V5_MAN,V5/'AUTHORIZATION.json':V5_AUTH,V5/'INDEPENDENT.json':V5_IA})
+        artifacts.update({V6/name:pin for name,pin in V6_CONTENT['files'].items()})
+        artifacts.update({V6/'MANIFEST.json':V6_MAN,V6/'AUTHORIZATION.json':V6_AUTH,V6/'INDEPENDENT.json':V6_IA,PROJECT_PREIMAGE:PROJECT_PREIMAGE_PIN})
+        artifacts.update({HERE/name:pin for name,pin in manifest['files'].items()})
+        artifacts.update({V4/name:pin for name,pin in m4['files'].items()})
+        artifacts.update({v4.V3/name:pin for name,pin in old['files'].items()})
+        artifacts.update({v3.V2/name:row['sha256'] for name,row in vm['overlay_files'].items()})
+        approved=ApprovedRegistration(os.geteuid(),Path.home()/'Library/LaunchAgents'/(LABEL+'.plist'),sha(plist),tuple(pl['ProgramArguments']),Path(pl['WorkingDirectory']),args[1],args[3],args[2],v3.BASE_ADM,v3.HIST_FINAL,v3.HIST_POS,tuple(artifacts.items()))
+        observation=capture_current_registration(approved);print(json.dumps(observation.audit(),sort_keys=True),flush=True);return observation
+    ns={'sys':sys,'json':json,'Path':Path,'datetime':datetime,'timezone':timezone,'registration_factory':registration_factory,'base_admission_sha256':v3.BASE_ADM,'positive_registration_sha256':v3.HIST_POS,'batch_ledger_path':v4.LEDGER,'batch_won_scope':batch_won_scope}
+    ns.update({name:getattr(base,name) for name in v2.MAIN_BASE_GLOBALS});ns.update({name:getattr(base,name) for name in ('module_exact','jread','private')})
+    ns['admitted']=admitted_with_scoped_preflight
+    exec(compile(v3content['COVERAGE_FACTORY.py'],str(v4.V3/'COVERAGE_FACTORY.py'),'exec'),ns)
+    exec(compile(c4['ADMITTED_MAIN.py'],str(V4/'ADMITTED_MAIN.py'),'exec'),ns)
+    ns['admitted_main']([args[0],v3.BASE_ADM])
+if __name__=='__main__':run()

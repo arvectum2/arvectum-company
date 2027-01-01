@@ -1,0 +1,26 @@
+def coverage_factory_current(p,adm,owner,active,current_registration,base_admission_sha256,positive_registration_sha256):
+    from tools.company_mc_owner_analysis_bridge import CoverageReadDomain
+    from src.modules.owner_manual_register import coverage_service,coverage_query
+    from src.modules.owner_manual_register.chat_source import HeldCasePins,HeldCaseDocuments
+    admission=module_exact(p,"positive19_admission","amc_positive19_admission")
+    readcb=module_exact(p,"positive19_read_callbacks","amc_positive19_read_callbacks")
+    import amc_a5_positive19_scope as scope
+    root=Path(p["positive19_root"]);plan=admission.inactive_plan(root,p["positive19_plan_sha256"]);s=plan["source"]
+    docs=HeldCaseDocuments(HeldCasePins(Path(s["held_root"]),s["inventory_sha256"],s["binary_sha256"],s["extract_sha256"]))
+    def read(session,principal,now):
+        need(principal==owner)
+        context=admission.HeldPositive19Source(session,principal,plan,docs);binding=None
+        for key in ("positive19_admission","positive19_read_callbacks","positive19_live_scope","positive19_plan"):actual_file(p[key],p[key+"_sha256"])
+        path=Path(p["positive19_registration_receipt"])
+        if active and (path.exists() or path.is_symlink()):
+            rv=jread(path,positive_registration_sha256);need(rv["schema"]=="ta.owner-positive19-registration-receipt/1" and rv["state"]=="POSITIVE19_COMMITTED_READBACK_PASS" and rv["package_sha256"]==adm["package_sha256"] and rv["positive_plan_sha256"]==p["positive19_plan_sha256"] and rv["coverage_revision"]==19 and rv["analysis_revision"]==plan["analysis_revision"] and rv["registry_revision"]==plan["registry_revision"] and rv["no_fact_or_lifecycle_write"] is True)
+            for key,path2 in (("owner_approval_sha256",p["coverage133_approval_path"]),("final_sha256",p["coverage133_final_receipt"]),("positive_approval_sha256",p["positive19_approval"])):private(path2,rv[key])
+            live=scope.MatchedPositive19Scope(principal,adm["package_sha256"],rv["owner_approval_sha256"],rv["final_sha256"],p["positive19_plan_sha256"],rv["positive_approval_sha256"],current_registration,base_admission_sha256,positive_registration_sha256)
+            need(live.check_full() is True)
+            binding=admission.ApprovedPositive19Binding(root,p["positive19_plan_sha256"],adm["package_sha256"],rv["positive_approval_sha256"],principal,live)
+            records=binding.approved_records();need(list(records)==rv["admitted_receipt_sha256s"])
+            rows,rev,_,_=coverage_service._stream(session,principal.organization_id,s["deal_id"])
+            need(rev>=19 and len(rows)>=19 and [r.receipt_sha256 for r in rows[:19]]==rv["coverage_receipt_sha256s"])
+        callbacks=readcb.coverage_callbacks(context,binding=binding,receipt_root=Path(p["positive19_receipts_root"]),clock=lambda:now,compose=admission.compose_positive19_reader)
+        return CoverageReadDomain(coverage_service,coverage_query,callbacks.resolve_review,callbacks.verify_receipt,callbacks.qualify_refs,callbacks.source_current)
+    return read
